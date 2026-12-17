@@ -1,3 +1,4 @@
+import '/custom_code/order_search.dart';
 import '/backend/api_requests/api_load_state.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -26,10 +27,16 @@ class _SalidaMercanciasWidgetState extends State<SalidaMercanciasWidget> {
   late SalidaMercanciasModel _model;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
+  late Future<ApiCallResponse> _ordenesFuture;
+  int _ordenesVersion = -1;
+
+  Future<ApiCallResponse> _cargarOrdenes() =>
+      WSInventariosGroup.ordenesVPorUsuarioCall.call(usuarioAsig: FFAppState().idUsuario);
 
   @override
   void initState() {
     super.initState();
+    _ordenesFuture = _cargarOrdenes();
     _model = createModel(context, () => SalidaMercanciasModel());
 
     _model.textFieldTextController ??= TextEditingController();
@@ -61,14 +68,15 @@ class _SalidaMercanciasWidgetState extends State<SalidaMercanciasWidget> {
   @override
   Widget build(BuildContext context) {
     context.watch<FFAppState>();
+    if (_ordenesVersion != FFAppState().documentosAbiertosVersion) {
+      if (_ordenesVersion != -1) _ordenesFuture = _cargarOrdenes();
+      _ordenesVersion = FFAppState().documentosAbiertosVersion;
+    }
 
     return FutureBuilder<ApiCallResponse>(
-      future: WSInventariosGroup.ordenesVPorUsuarioCall.call(
-        usuarioAsig: FFAppState().idUsuario,
-        docEntry: _model.docEntrySearch,
-      ),
+      future: _ordenesFuture,
       builder: (context, snapshot) {
-        final loadState = apiLoadState(snapshot, onRetry: () => setState(() {}), fullScreen: true);
+        final loadState = apiLoadState(snapshot, onRetry: () => setState(() => _ordenesFuture = _cargarOrdenes()), fullScreen: true, messageAsTitle: true);
         if (loadState != null) return loadState;
         // Customize what your widget looks like when it's loading.
         if (!snapshot.hasData) {
@@ -201,7 +209,7 @@ class _SalidaMercanciasWidgetState extends State<SalidaMercanciasWidget> {
                                           controller:
                                               _model.textFieldTextController,
                                           focusNode: _model.textFieldFocusNode,
-                                          onFieldSubmitted: (_) async {
+                                          onChanged: (_) {
                                             _model.docEntrySearch = _model
                                                 .textFieldTextController.text;
                                             safeSetState(() {});
@@ -239,7 +247,7 @@ class _SalidaMercanciasWidgetState extends State<SalidaMercanciasWidget> {
                                                               .labelMedium
                                                               .fontStyle,
                                                     ),
-                                            hintText: 'Buscar...',
+                                            hintText: 'Buscar orden o cliente...',
                                             hintStyle:
                                                 FlutterFlowTheme.of(context)
                                                     .labelMedium
@@ -357,11 +365,8 @@ class _SalidaMercanciasWidgetState extends State<SalidaMercanciasWidget> {
                                   decoration: BoxDecoration(),
                                   child: Builder(
                                     builder: (context) {
-                                      final entradaMercancias = getJsonField(
-                                        salidaMercanciasOrdenesVPorUsuarioResponse
-                                            .jsonBody,
-                                        r'''$.valores''',
-                                      ).toList();
+                                      final entradaMercancias = filterOrders(salidaMercanciasOrdenesVPorUsuarioResponse.jsonBody, _model.docEntrySearch);
+ if (entradaMercancias.isEmpty) { return const Center(child: Text('No hay coincidencias.')); }
 
                                       return ListView.builder(
                                         padding: EdgeInsets.zero,
@@ -873,7 +878,7 @@ class _SalidaMercanciasWidgetState extends State<SalidaMercanciasWidget> {
                                     SizedBox(
                                       width: 100.0,
                                       child: Text(
-                                        'Proveedor',
+                                        'Cliente',
                                         style: FlutterFlowTheme.of(context)
                                             .bodyMedium
                                             .override(
@@ -1454,19 +1459,17 @@ class _SalidaMercanciasWidgetState extends State<SalidaMercanciasWidget> {
                                 _model.textReferenciaTextController.text,
                             baseType: '17',
                             baseEntry: _model.docEntry,
-                            comentarios: 'Salida generada Desde Flutterflow',
+                            comentarios: 'Creada desde app',
                             pedimento: 'string',
                           );
 
-                          if ((_model.apiResultglx?.succeeded ?? true)) {
+                          if (!(_model.apiResultglx?.hasFailure ?? true)) {
+                          _model.documentoInterno = getJsonField(_model.apiResultglx?.jsonBody, r'$.documentoInterno')?.toString();
                             await showDialog(
                               context: context,
                               builder: (alertDialogContext) {
                                 return AlertDialog(
-                                  content: Text(getJsonField(
-                                    (_model.apiResultglx?.jsonBody ?? ''),
-                                    r'''$.descripcion''',
-                                  ).toString()),
+                                  content: Text(_model.apiResultglx?.userMessage ?? 'No se pudo completar la operación.'),
                                   actions: [
                                     TextButton(
                                       onPressed: () =>
@@ -1492,10 +1495,7 @@ class _SalidaMercanciasWidgetState extends State<SalidaMercanciasWidget> {
                               context: context,
                               builder: (alertDialogContext) {
                                 return AlertDialog(
-                                  content: Text(getJsonField(
-                                    (_model.apiResultglx?.jsonBody ?? ''),
-                                    r'''$.descripcion''',
-                                  ).toString()),
+                                  content: Text(_model.apiResultglx?.userMessage ?? 'No se pudo completar la operación.'),
                                   actions: [
                                     TextButton(
                                       onPressed: () =>

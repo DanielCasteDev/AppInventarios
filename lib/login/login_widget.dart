@@ -148,7 +148,7 @@ class _LoginWidgetState extends State<LoginWidget> {
                                 Align(
                                   alignment: const AlignmentDirectional(0.0, 0.0),
                                   child: Text(
-                                    'Inventarios Astroled',
+                                    'Inventarios ItOne',
                                     style: FlutterFlowTheme.of(context)
                                         .displaySmall
                                         .override(

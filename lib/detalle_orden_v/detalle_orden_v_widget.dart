@@ -1,3 +1,5 @@
+import '/custom_code/quantity_display.dart';
+import '/custom_code/article_description.dart';
 import '/backend/api_requests/api_load_state.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -404,6 +406,13 @@ class _DetalleOrdenVWidgetState extends State<DetalleOrdenVWidget> {
                                             fontWeight: FontWeight.w600,
                                           ),
                                     ),
+ ArticleDescription(detalleItem),
+                                    const SizedBox(height: 12),
+                                    Tooltip(
+                                      message: 'Existencia física en unidades de inventario; no descuenta cantidades comprometidas.',
+                                      child: _buildStat(context, 'Stock en almacén',
+                                        quantityDisplay(getJsonField(detalleItem, r'$.stockDisponible') ?? 0)),
+                                    ),
                                     const SizedBox(height: 12.0),
                                     Row(
                                       children: [
@@ -411,30 +420,21 @@ class _DetalleOrdenVWidgetState extends State<DetalleOrdenVWidget> {
                                           child: _buildStat(
                                             context,
                                             'Cantidad',
-                                            getJsonField(
-                                              detalleItem,
-                                              r'''$.cantidad''',
-                                            ).toString(),
+                                            quantityDisplay(getJsonField(detalleItem, r'$.cantidad')),
                                           ),
                                         ),
                                         Expanded(
                                           child: _buildStat(
                                             context,
                                             'Pendiente',
-                                            getJsonField(
-                                              detalleItem,
-                                              r'''$.cantidadPendiente''',
-                                            ).toString(),
+                                            quantityDisplay(getJsonField(detalleItem, r'$.cantidadPendiente')),
                                           ),
                                         ),
                                         Expanded(
                                           child: _buildStat(
                                             context,
                                             'Precio',
-                                            getJsonField(
-                                              detalleItem,
-                                              r'''$.precio''',
-                                            ).toString(),
+                                            quantityDisplay(getJsonField(detalleItem, r'$.precio')),
                                           ),
                                         ),
                                         Expanded(

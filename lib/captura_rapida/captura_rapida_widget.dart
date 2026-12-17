@@ -1,3 +1,7 @@
+import '/custom_code/document_partner_header.dart';
+import '/custom_code/salida_lot_summary.dart';
+import '/custom_code/entrada_location.dart';
+import '/custom_code/article_description.dart';
 import '/custom_code/barcode_quantity.dart';
 import '/conteos/conteo_capture.dart';
 import '/conteos/conteo_data.dart';
@@ -22,6 +26,7 @@ class CapturaRapidaWidget extends StatefulWidget {
     super.key,
     required this.docEntry,
     required this.docInterno,
+    this.docNum,
     required this.itemCode,
     required this.nombreArticulo,
     required this.cantidad,
@@ -33,6 +38,8 @@ class CapturaRapidaWidget extends StatefulWidget {
 
   final int? docEntry;
   final String? docInterno;
+  // SAP folio for display only; API identifiers remain docEntry/docInterno.
+  final String? docNum;
   final String? itemCode;
   final String? nombreArticulo;
   final String? cantidad;
@@ -52,6 +59,77 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
   late CapturaRapidaModel _model;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
+  dynamic _additionalDescriptionArticle;
+  Future<String>? _entradaLocation;
+
+  String _salidaLote = '';
+  String _salidaAlmacen = '';
+  String _salidaDisponible = '';
+  int _salidaRevision = 0;
+  bool _salidaRefreshing = false;
+
+  dynamic _salidaValue(ApiCallResponse? response, String key) {
+    final body = response?.jsonBody;
+    if (body is! Map) return null;
+    final values = body['valores'] ?? body['Valores'];
+    if (values is! Map) return null;
+    return values[key] ?? values[key[0].toUpperCase() + key.substring(1)];
+  }
+
+  void _applySalida(ApiCallResponse? response) {
+    if (FFAppState().TipoDoc != 2) return;
+    _salidaLote = _salidaValue(response, 'loteSugerido')?.toString() ?? '';
+    _salidaAlmacen = _salidaValue(response, 'almacenLoteSugerido')?.toString() ?? '';
+    _salidaDisponible = _salidaValue(response, 'cantidadDisponibleLote')?.toString() ?? '';
+    
+  }
+
+  Future<void> _refreshSalida() async {
+    if (FFAppState().TipoDoc != 2) return;
+    final revision = ++_salidaRevision;
+    final barcode = _model.codigoBarrasTextController.text.trim();
+    final location = _model.ubicacionTextController.text.trim();
+    setState(() { _applySalida(null); _salidaRefreshing = barcode.isNotEmpty; });
+    if (barcode.isEmpty) return;
+    try {
+      final response = await WSInventariosGroup.leerCodigoBarrasCall.call(
+        codigoBarras: barcode, almacen: ((widget.almacen ?? '').trim().isNotEmpty ? widget.almacen!.trim() : _model.almacen),
+        docCode: widget.docInterno, ubicacionO: location,
+      );
+      if (!mounted || revision != _salidaRevision) return;
+      if (_model.codigoBarrasTextController.text.trim() != barcode ||
+          _model.ubicacionTextController.text.trim() != location) return;
+      if (!captureSaveSucceeded(response)) {
+        await showCaptureSaveError(context, response);
+        return;
+      }
+      setState(() { _model.codigobarras = response; _applySalida(response); });
+    } catch (_) {
+      if (mounted && revision == _salidaRevision) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:
+          Text('No se pudo actualizar el lote. Consulta el c\u00f3digo antes de capturar.')));
+      }
+    } finally {
+      if (mounted && revision == _salidaRevision) setState(() => _salidaRefreshing = false);
+    }
+  }
+
+
+  void _loadEntradaLocation() {
+    if (FFAppState().TipoDoc != 1) return;
+    final almacen = (widget.almacen ?? '').trim().isNotEmpty
+        ? widget.almacen!.trim() : FFAppState().almacen.trim();
+    _entradaLocation = loadEntradaLocation(widget.docInterno, almacen);
+    _entradaLocation!.then((value) {
+      if (!mounted) return;
+      setState(() => _model.ubicacionTextController.text = value);
+    }, onError: (Object error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo consultar la ubicación. Vuelve a abrir la captura.')),
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -62,7 +140,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
     SchedulerBinding.instance.addPostFrameCallback((_) async {
       safeSetState(() {
         _model.codigoBarrasTextController?.text = '';
-        _model.ubicacionFocusNode?.requestFocus();
+        (FFAppState().TipoDoc == 1 ? _model.codigoBarrasFocusNode : _model.ubicacionFocusNode)?.requestFocus();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _model.ubicacionTextController?.selection =
               const TextSelection.collapsed(offset: 0);
@@ -75,6 +153,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
 
     _model.ubicacionTextController ??= TextEditingController();
     _model.ubicacionFocusNode ??= FocusNode();
+    _loadEntradaLocation();
 
     final initialAlmacen = (widget.almacen ?? '').trim().isNotEmpty
         ? widget.almacen!.trim()
@@ -87,6 +166,8 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
 
   bool _showBarcodeResult(ApiCallResponse? response) {
     if (!mounted) return false;
+    _model.codigobarras = response;
+    _applySalida(captureSaveSucceeded(response) ? response : null);
     final itemCode = getJsonField(response?.jsonBody, r'''$.valores.itemCode''')
         ?.toString()
         .trim();
@@ -94,6 +175,8 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
         getJsonField(response?.jsonBody, r'''$.error''') != true &&
         itemCode != null &&
         itemCode.isNotEmpty;
+    setState(() => _additionalDescriptionArticle = success
+        ? getJsonField(response?.jsonBody, r'''$.valores''') : null);
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
@@ -114,7 +197,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
   }
 
   Future<void> _captureBarcode(String barcode) async {
-    if (_model.isLoading || barcode.trim().isEmpty) return;
+    if (_model.isLoading || _salidaRefreshing || barcode.trim().isEmpty) return;
     if (FFAppState().TipoDoc == 4) {
       await _captureConteo(barcode);
       return;
@@ -152,6 +235,8 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
       _model.codigobarras = await WSInventariosGroup.leerCodigoBarrasCall.call(
         codigoBarras: _model.codigoBarrasTextController.text,
         almacen: requestAlmacen,
+        docCode: FFAppState().TipoDoc == 2 ? widget.docInterno : null,
+        ubicacionO: FFAppState().TipoDoc == 2 ? _model.ubicacionTextController.text.trim() : null,
       );
     } catch (e) {
       _model.isLoading = false;
@@ -202,6 +287,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
       return;
     }
 
+
     _model.loadingMessage = 'Guardando artículo...';
     safeSetState(() {});
 
@@ -218,13 +304,9 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
         codigoBarras: _model.codigoBarrasTextController.text,
         cantidad: barcodeQuantity,
         lote: FFAppState().TipoDoc == 2
-            ? (getJsonField(
-                  _model.codigobarras?.jsonBody,
-                  r'''$.valores.loteSugerido''',
-                )?.toString() ??
-                '')
+            ? _salidaLote
             : '',
-        almacenO: FFAppState().TipoDoc == 2 ? requestAlmacen : '',
+        almacenO: FFAppState().TipoDoc == 2 ? (_salidaAlmacen.isNotEmpty ? _salidaAlmacen : requestAlmacen) : '',
         almacenD: FFAppState().TipoDoc == 2 ? '' : requestAlmacen,
         usuario: FFAppState().idUsuario,
         tipoDocumento: FFAppState().TipoDoc.toString(),
@@ -237,7 +319,9 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
             : '',
         ubicacionD: FFAppState().TipoDoc == 2
             ? ''
-            : _model.ubicacionTextController.text,
+            : FFAppState().TipoDoc == 1
+                                              ? await _entradaLocation!
+                                              : _model.ubicacionTextController.text,
       );
     } finally {
       _model.isLoading = false;
@@ -248,6 +332,8 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
     shouldSetState = true;
     if (!mounted) return;
     if (captureSaveSucceeded(_model.apiResultm1b)) {
+      await _refreshSalida();
+      if (!mounted) return;
       HapticFeedback.lightImpact();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -290,6 +376,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
       if (!mounted || row == null) return;
       setState(() {
         _model.nombre = conteoText(row, ['itemName']);
+ _additionalDescriptionArticle = row;
         _model.almacen = conteoText(row, ['almacen']);
         _model.loadingMessage = 'Guardando artículo...';
       });
@@ -332,6 +419,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
       child: Scaffold(
         key: scaffoldKey,
         appBar: AppBar(
+
           backgroundColor: FlutterFlowTheme.of(context).primary,
           automaticallyImplyLeading: false,
           leading: FlutterFlowIconButton(
@@ -377,6 +465,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                   child: Column(
                     mainAxisSize: MainAxisSize.max,
                     children: [
+
                       Row(
                         mainAxisSize: MainAxisSize.max,
                         children: [
@@ -401,6 +490,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                   child: Column(
                                     mainAxisSize: MainAxisSize.max,
                                     children: [
+ ArticleDescription(_additionalDescriptionArticle),
                                       Padding(
                                         padding: const EdgeInsetsDirectional
                                             .fromSTEB(0.0, 0.0, 0.0, 10.0),
@@ -448,6 +538,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                           ],
                                         ),
                                       ),
+                                      DocumentPartnerHeader(docInterno: widget.docInterno),
                                       Align(
                                         alignment: const AlignmentDirectional(
                                             0.0, 0.0),
@@ -459,7 +550,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                                   const AlignmentDirectional(
                                                       0.0, 0.0),
                                               child: Text(
-                                                'Documento interno captura:  ',
+                                                'Folio SAP:  ',
                                                 style:
                                                     FlutterFlowTheme.of(context)
                                                         .bodyMedium
@@ -492,8 +583,8 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                                       0.0, 0.0),
                                               child: Text(
                                                 valueOrDefault<String>(
-                                                  widget.docInterno,
-                                                  '0',
+                                                  widget.docNum,
+                                              'Sin folio SAP',
                                                 ),
                                                 style:
                                                     FlutterFlowTheme.of(context)
@@ -706,16 +797,18 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                         Expanded(
                                           child: Container(
                                             child: TextFormField(
+                                              readOnly: FFAppState().TipoDoc == 1,
                                               controller: _model
                                                   .ubicacionTextController,
+                                              onChanged: (_) { _refreshSalida(); },
                                               focusNode:
                                                   _model.ubicacionFocusNode,
                                               onFieldSubmitted: (_) {
                                                 _model.codigoBarrasFocusNode
                                                     ?.requestFocus();
                                               },
-                                              autofocus: true,
-                                              enabled: true,
+                                              autofocus: FFAppState().TipoDoc != 1,
+                                              enabled: !_model.isLoading,
                                               obscureText: false,
                                               decoration: InputDecoration(
                                                 isDense: true,
@@ -823,9 +916,9 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                                           8.0),
                                                 ),
                                                 filled: true,
-                                                fillColor:
-                                                    FlutterFlowTheme.of(context)
-                                                        .secondaryBackground,
+                                                fillColor: FFAppState().TipoDoc == 1
+                                                    ? FlutterFlowTheme.of(context).alternate
+                                                    : FlutterFlowTheme.of(context).secondaryBackground,
                                               ),
                                               style:
                                                   FlutterFlowTheme.of(context)
@@ -909,7 +1002,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                               autocorrect: false,
                                               enableSuggestions: false,
                                               onFieldSubmitted: _captureBarcode,
-                                              autofocus: false,
+                                              autofocus: FFAppState().TipoDoc == 1,
                                               enabled: true,
                                               obscureText: false,
                                               decoration: InputDecoration(
@@ -1079,7 +1172,7 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                               size: 24.0,
                                             ),
                                             onPressed: () async {
-                                              if (_model.isLoading) return;
+                                              if (_model.isLoading || _salidaRefreshing) return;
                                               if (FFAppState().TipoDoc == 4) {
                                                 await actions.scanBarcode(context);
                                                 if (mounted) await _captureBarcode(FFAppState().globalBarcode);
@@ -1142,6 +1235,12 @@ class _CapturaRapidaWidgetState extends State<CapturaRapidaWidget> {
                                       ],
                                     ),
                                   ),
+                                  if (FFAppState().TipoDoc == 2)
+                                    SalidaLotSummary(lot: _salidaLote,
+                                      available: _salidaDisponible,
+                                      warehouse: _salidaAlmacen,
+                                      loading: _salidaRefreshing,
+                                      showLot: true),
                                 ],
                               ),
                             ),

@@ -1,0 +1,128 @@
+{
+  "title":"Inventarios Astroled",
+  "subtitle":"Manual de uso para personal de almacén",
+  "date":"19 de noviembre de 2026",
+  "edition":"Edición 1.0",
+  "pages":[
+    {
+      "title":"Antes de empezar",
+      "intro":"Esta guía explica cómo registrar y revisar operaciones de almacén desde la aplicación Inventarios Astroled.",
+      "sections":[
+        ["Necesita", "La app instalada, un usuario y contraseña proporcionados por la empresa, conexión a la red indicada por el área de sistemas y acceso al módulo que va a utilizar. Si usa la cámara para leer códigos, autorice su acceso cuando el dispositivo lo solicite."],
+        ["Tres momentos de una operación", "1. Crear o abrir una captura. 2. Leer artículos, registrar cantidades y revisar lo capturado. 3. Terminar o procesar el documento y comprobar la respuesta del sistema."],
+        ["Guardar no significa finalizar", "Capturar guarda los datos del artículo. Terminar Captura, Generar transferencia en SAP o Subir a SAP envían el documento para su procesamiento, según el módulo."],
+        ["Cómo leer las imágenes", "Las capturas se generaron a partir de las pantallas del proyecto con datos ficticios. Los folios, artículos, proveedores y direcciones son ejemplos. El tamaño y la distribución pueden variar según el equipo. Solo se muestran los módulos autorizados para cada usuario."],
+        ["Contenido", "Acceso e inicio: páginas 3–4. Entradas y captura: 5–8. Salidas y embalaje: 9–11. Traslados: 12–15. Conteos: 16–17. Ayuda: 18. Configuración de conexión: 19."]
+      ]
+    },
+    {
+      "title":"Iniciar sesión", "image":"01_acceso.png", "caption":"Pantalla de acceso.",
+      "intro":"Ingrese con las credenciales asignadas por la empresa.",
+      "steps":["Abra Inventarios Astroled.","Escriba su código en Usuario.","Escriba su Contraseña. El icono del ojo permite mostrarla u ocultarla.","Pulse Iniciar y espere la respuesta.","Compruebe que aparece la Página Principal con su nombre."],
+      "note":"Si no puede ingresar, revise los datos y la conexión. Solicite al responsable de la empresa que confirme su acceso."
+    },
+    {
+      "title":"Conocer la pantalla principal", "image":"03_inicio.png", "caption":"Menú y documentos abiertos de ejemplo.",
+      "intro":"Desde aquí puede iniciar operaciones o continuar una captura pendiente.",
+      "steps":["Compruebe el nombre del usuario en la parte superior.","Localice el módulo: Entrada de Mercancía, Salida de Mercancía, Traslado de Mercancía o Conteos. Deslice las tarjetas horizontalmente para ver las demás.","Pulse Nueva en el módulo correspondiente para iniciar una operación.","Para continuar una operación, seleccione la tarjeta del módulo y revise Documentos abiertos.","Identifique la captura por su número, fecha y folio; pulse Capturar para abrirla."],
+      "note":"El folio SAP identifica el documento en SAP. El documento interno identifica la captura en la app. Pueden tener números distintos."
+    },
+    {
+      "title":"Crear una entrada de mercancía", "image":"05_entrada_seleccionada.png", "caption":"Orden de compra seleccionada.",
+      "intro":"Utilice este procedimiento para recibir mercancía vinculada a una orden de compra.",
+      "steps":["En Entrada de Mercancía, pulse Nueva.","Mantenga marcada Desde Orden de Compra y busque la orden por número o proveedor.","Pulse Usar en la orden correcta. Revise el número, proveedor y almacén.","Consulte Detalle si necesita revisar la orden. Los datos de lote, aduana y pedimento se muestran según la información disponible.","Escriba una Referencia si la operación lo requiere y pulse Crear.","Espere la confirmación y abra la captura desde los documentos abiertos del módulo."],
+      "note":"Si la orden no aparece, confirme con el responsable que esté disponible y asignada a su usuario."
+    },
+    {
+      "title":"Elegir cómo capturar artículos", "image":"06_pendientes.png", "caption":"Artículos pendientes de una entrada.",
+      "intro":"Revise el documento antes de registrar la mercancía.",
+      "steps":["Compruebe la Orden No. y el Documento interno captura.","Revise la lista de Artículos pendientes y la cantidad pendiente de cada renglón.","Para trabajar con un artículo de la lista, pulse el botón naranja con el signo +.","Para capturar desde un código, use Captura General.","La casilla Captura Continua cambia el modo que abre Captura General. Desmárquela si necesita revisar y confirmar cada captura manualmente.","Consulte Artículos Capturados para comprobar lo que ya registró."],
+      "note":"En captura continua se registran lecturas sucesivas. Verifique el resultado de cada lectura para evitar registrar dos veces el mismo producto."
+    },
+    {
+      "title":"Leer y capturar un artículo", "image":"07_captura.png", "caption":"Código consultado y cantidad de ejemplo.",
+      "intro":"El ejemplo corresponde a una entrada con confirmación manual.",
+      "steps":["Revise el folio y el artículo seleccionado.","Compruebe Ubicación y Almacén. Si son incorrectos o no se pueden obtener, detenga la captura y consulte al responsable.","Lea el código con el lector, escríbalo y confirme con Enter, o pulse el icono de cámara para escanearlo.","Espere la consulta y verifique el Nombre del artículo.","Ingrese la Cantidad que realmente está recibiendo y pulse Capturar.","Espere la confirmación. Regrese a la lista y compruebe que el registro aparece en Artículos Capturados."],
+      "note":"Limpiar Pantalla vacía el formulario. Si un código incluye un sufijo como *10, la app puede tomar 10 como cantidad: revísela antes de capturar."
+    },
+    {
+      "title":"Revisar y terminar una captura", "image":"08_capturados.png", "caption":"Lista de artículos ya capturados.",
+      "intro":"Revise los registros antes de finalizar una entrada o salida.",
+      "steps":["Abra Artículos Capturados desde el documento.","Compare los códigos, nombres y cantidades con la mercancía física y la orden.","Si un registro es incorrecto, use su icono de papelera y atienda la confirmación que muestre la app. Capture de nuevo los datos correctos.","Regrese a Artículos pendientes y revise si queda mercancía por registrar.","Cuando la operación esté revisada, pulse Terminar Captura.","Espere y lea la respuesta del sistema antes de dar por concluida la operación."],
+      "note":"Si la conexión se interrumpe al finalizar, revise el estado del documento y consulte al responsable antes de volver a enviarlo."
+    },
+    {
+      "title":"Registrar una salida de mercancía", "image":"09_salida.png", "caption":"Selección de una orden de venta.",
+      "intro":"Use el módulo de salidas para preparar la mercancía de una orden de venta.",
+      "steps":["En Salida de Mercancía, pulse Nueva.","Busque la orden por número o cliente y pulse Usar.","Revise la orden, el Cliente y el Almacén. Use Detalle para consultar la información de la orden.","Agregue una Referencia si corresponde y pulse Crear.","Abra la captura y registre los artículos. Compruebe la cantidad y, cuando aparezca, el lote sugerido y su disponibilidad.","Revise Artículos Capturados; prepare la Lista de embalaje si aplica. Después pulse Terminar Captura y espere el resultado."],
+      "note":"La cantidad a surtir debe corresponder a la mercancía física y al lote consultado. Si cambia el código o el almacén, vuelva a comprobar los datos mostrados."
+    },
+    {
+      "title":"Crear los paquetes de una salida", "image":"11_embalaje.png", "caption":"Lista de paquetes de ejemplo.",
+      "intro":"El embalaje organiza los artículos capturados en cajas u otros tipos de paquete.",
+      "steps":["Desde la captura de salida, pulse Lista de embalaje.","Verifique el Folio SAP del encabezado.","Pulse Nuevo.","Seleccione el tipo de paquete: Caja, Contenedor, Tarima o Bolsa.","Pulse Agregar y espere la confirmación. El paquete aparecerá en la lista.","Seleccione la fila del paquete y pulse Detalle Paquete para agregar sus artículos."],
+      "note":"Crear un paquete no asigna automáticamente su contenido. Revise el detalle de cada paquete antes de terminar la salida."
+    },
+    {
+      "title":"Asignar artículos a un paquete", "image":"19_detalle_paquete.png", "caption":"Artículos disponibles y contenido del paquete.",
+      "intro":"Distribuya las cantidades capturadas entre los paquetes de la salida.",
+      "steps":["En Detalle Paquete, compruebe el número del paquete y el folio.","Seleccione un artículo de la lista Artículos disponibles.","Escriba la cantidad que va a colocar en ese paquete.","Pulse la flecha hacia abajo para agregarla y espere la respuesta.","Compruebe el registro en Contenido paquete y la cantidad disponible restante.","Para retirar una cantidad, seleccione el artículo del contenido, escriba cuánto desea retirar y pulse la flecha hacia arriba."],
+      "note":"No agregue más piezas que las disponibles ni retire más de las que contiene el paquete. Repita el procedimiento para cada paquete."
+    },
+    {
+      "title":"Elegir el tipo de traslado", "image":"13_traslados.png", "caption":"Opciones para iniciar una transferencia.",
+      "intro":"Los traslados permiten mover mercancía entre almacenes o ubicaciones.",
+      "steps":["En Traslado de Mercancía, pulse Nueva.","Elija Transferencia directa cuando necesite iniciar un movimiento sin solicitud previa.","Elija Desde solicitud cuando exista una solicitud pendiente que deba atender.","Continúe con el procedimiento correspondiente de las páginas siguientes."],
+      "note":"Crear la captura de una transferencia no mueve ni reserva inventario. El movimiento se confirma al procesarlo en SAP."
+    },
+    {
+      "title":"Crear una transferencia directa", "image":"14_traslado_directo.png", "caption":"Datos iniciales de una transferencia directa.",
+      "intro":"Defina de dónde sale la mercancía y hacia dónde se enviará.",
+      "steps":["Seleccione Crear transferencia en la opción Transferencia directa.","Ingrese el código de Almacén origen y el de Almacén destino.","Para mover mercancía entre ubicaciones del mismo almacén, puede utilizar el mismo código en ambos campos.","Revise la Fecha y escriba Comentarios si necesita identificar el movimiento.","Pulse Crear transferencia y espere la confirmación.","Abra la captura desde los documentos abiertos y registre los artículos con sus cantidades y ubicaciones."],
+      "note":"Use los códigos de almacén indicados por la empresa. Las ubicaciones de origen y destino se revisan al capturar los artículos."
+    },
+    {
+      "title":"Atender una solicitud de traslado", "image":"15_traslado_pendientes.png", "caption":"Artículos pendientes de una solicitud de ejemplo.",
+      "intro":"Inicie la captura a partir de una solicitud existente.",
+      "steps":["En Desde solicitud, pulse Elegir solicitud.","Localice la solicitud. Utilice los filtros disponibles si necesita reducir la lista.","Pulse Usar y revise los artículos, cantidades y almacenes de la solicitud.","Revise la fecha y los comentarios de captura; confirme la creación con el botón de la pantalla.","Abra la captura creada. Verifique el documento y la solicitud indicados en el encabezado.","Pulse el botón naranja + del artículo que desea registrar."],
+      "note":"Si la app informa que ya existe una captura, abra la existente desde documentos abiertos para continuarla."
+    },
+    {
+      "title":"Capturar y procesar el traslado", "image":"16_traslado_articulo.png", "caption":"Captura de un artículo de traslado.",
+      "intro":"Revise ambos extremos del movimiento antes de procesar.",
+      "steps":["Compruebe Almacén origen y Almacén destino.","Capture la Ubicación origen cuando corresponda.","Lea o escriba el Código; use la lupa para consultarlo o el botón de escaneo. Verifique que corresponde al artículo.","Ingrese la Cantidad y la Ubicación destino que corresponda; pulse Capturar y espere la confirmación.","Revise Artículos Capturados. Pulse Generar transferencia en SAP cuando el movimiento esté listo.","Lea el aviso y pulse Confirmar y procesar. Espere Transferencia creada y anote el Folio SAP mostrado."],
+      "note":"La app permite transferencias parciales desde solicitud. Si falla la conexión al procesar, verifique el resultado en SAP antes de reintentar."
+    },
+    {
+      "title":"Iniciar un conteo de inventario", "image":"17_conteo.png", "caption":"Selección de un conteo asignado.",
+      "intro":"Seleccione el conteo preparado y asignado a su usuario.",
+      "steps":["En Conteos, pulse Nueva.","Localice el conteo en la lista; utilice Buscar si es necesario.","Pulse Usar en el conteo correcto.","Revise Conteo y Fecha. El botón Detalle permite consultar información adicional.","Complete la Referencia si corresponde y pulse Crear.","Abra la captura creada desde los documentos abiertos del módulo."],
+      "note":"Si aparece No hay conteos asignados, solicite al responsable que revise la asignación del conteo a su usuario."
+    },
+    {
+      "title":"Capturar y enviar el conteo", "image":"18_conteo_pendientes.png", "caption":"Líneas pendientes y envío del conteo.",
+      "intro":"Registre la cantidad que encuentra físicamente en cada ubicación.",
+      "steps":["Compruebe el número del conteo y el documento interno.","Revise el artículo, Almacén y Ubicación de cada línea.","Pulse + en la línea correspondiente o use Captura General. Si el artículo aparece en varias ubicaciones, asegúrese de elegir la correcta.","Lea el código y registre la cantidad física. No copie automáticamente la Existencia de referencia.","Revise Artículos Capturados y complete las líneas necesarias.","Pulse Subir a SAP. Espere el resultado y compruebe que el sistema confirme el procesamiento."],
+      "note":"Antes de enviar, revise que las cantidades y ubicaciones correspondan al conteo realizado. Si aparece un error, lea el mensaje y conserve el número de captura para reportarlo."
+    },
+    {
+      "title":"Ayuda durante la operación",
+      "intro":"Use estas comprobaciones antes de volver a capturar o enviar un documento.",
+      "sections":[
+        ["No puedo iniciar sesión", "Revise usuario y contraseña, conexión de red y servidor configurado. Si continúa el problema, solicite al responsable que confirme sus credenciales."],
+        ["No aparece un módulo, orden o conteo", "Confirme sus permisos y la asignación del documento. Borre los filtros de búsqueda y compruebe que está en el módulo correcto."],
+        ["No se reconoce el código", "Revise que el código esté completo y pertenezca al artículo. Pruebe escribirlo manualmente y consulte de nuevo. Si usa la cámara, compruebe su permiso e iluminación."],
+        ["No se guardó o hay una cantidad incorrecta", "Lea el mensaje que muestra la app. Revise Artículos Capturados antes de repetir la lectura. Compruebe la cantidad, el almacén, la ubicación y el lote cuando aplique."],
+        ["Se interrumpió el envío a SAP", "No asuma que la operación falló por completo. Revise documentos abiertos y solicite verificar en SAP si se generó el movimiento antes de repetir el envío."],
+        ["Terminar la jornada", "Compruebe que no queden formularios sin guardar. Regrese a Página Principal; la flecha superior izquierda vuelve al acceso. Verifique que aparezca la pantalla de inicio de sesión."],
+        ["Qué informar al solicitar ayuda", "Indique módulo, usuario, folio SAP o número de captura, artículo, hora aproximada y texto del error. Adjunte una captura del mensaje sin mostrar su contraseña."]
+      ]
+    },
+    {
+      "title":"Configurar la conexión", "image":"02_servidor.png", "caption":"Dirección ficticia: use la indicada por la empresa.",
+      "intro":"Realice este ajuste solo cuando el responsable de sistemas le indique la dirección que debe usar.",
+      "steps":["En la pantalla de acceso, pulse el engrane de la esquina superior derecha.","En Dirección de la API, escriba la dirección proporcionada por sistemas, incluido el puerto si corresponde.","Pulse Probar conexión y lea el resultado.","Si la dirección es correcta, pulse Guardar.","Regrese al acceso e inicie sesión.","Para salir sin aplicar cambios, pulse Cancelar."],
+      "note":"La dirección queda guardada en ese dispositivo hasta que se cambie o se borren los datos de la app. Usar dirección original restaura el valor incluido en la aplicación; úselo únicamente por indicación de sistemas."
+    }
+  ]
+}

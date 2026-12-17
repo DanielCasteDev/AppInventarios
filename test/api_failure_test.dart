@@ -22,6 +22,24 @@ class _OpenDocuments extends DocumentosAbiertosCall {
 }
 
 void main() {
+  test('Procesar reconoce el error y lee descripcion o message', () {
+    for (final status in [200, 400]) {
+      for (final details in [
+        {'descripcion': 'Detalle del error', 'message': 'Detalle del error'},
+        {'descripcion': 'Detalle del error'},
+        {'message': 'Detalle del error'},
+      ]) {
+        final result = ApiCallResponse({
+          'success': false,
+          'codigo': -10,
+          ...details,
+        }, {}, status);
+        expect(result.hasFailure, isTrue);
+        expect(result.userMessage, 'Detalle del error');
+      }
+    }
+  });
+
   test('HTTP and connection errors produce safe messages; empty JSON succeeds', () async {
     for (final status in [200, 401, 403, 404, 500, 502]) {
       final result = await ApiManager.instance.makeApiCall(

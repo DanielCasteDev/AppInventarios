@@ -13,10 +13,18 @@ class _Reader extends LeerCodigoBarrasCall {
   final response = Completer<ApiCallResponse>();
   int calls = 0;
   @override
-  Future<ApiCallResponse> call({String? codigoBarras = '', String? almacen = ''}) {
+  Future<ApiCallResponse> call({String? codigoBarras = '', String? almacen = '', String? docCode, String? ubicacionO}) {
     calls++;
     return response.future;
   }
+}
+
+class _Pending extends ArticulosPendientesCall {
+  @override
+  Future<ApiCallResponse> call({String? docCode = ''}) async =>
+      const ApiCallResponse([
+        {'almacen': '01', 'ubicacionD': '01-REC'}
+      ], {}, 200);
 }
 
 void main() {
@@ -26,6 +34,10 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       FFAppState.reset();
       await FFAppState().initializePersistedState();
+      FFAppState().TipoDoc = 1;
+      final originalPending = WSInventariosGroup.articulosPendientesCall;
+      WSInventariosGroup.articulosPendientesCall = _Pending();
+      addTearDown(() => WSInventariosGroup.articulosPendientesCall = originalPending);
       final original = WSInventariosGroup.leerCodigoBarrasCall;
       final reader = _Reader();
       WSInventariosGroup.leerCodigoBarrasCall = reader;
@@ -37,8 +49,12 @@ void main() {
       await tester.pumpAndSettle();
       final barcode = find.byWidgetPredicate((w) => w is EditableText && w.onEditingComplete != null);
       expect(barcode, findsOneWidget);
+      expect(tester.widget<EditableText>(barcode).focusNode.hasFocus, isTrue);
+      final location = tester.widgetList<EditableText>(find.byType(EditableText))
+          .firstWhere((field) => field.controller.text == '01-REC');
+      expect(location.readOnly, isTrue);
+      expect(location.focusNode.hasFocus, isFalse);
       await tester.ensureVisible(barcode);
-      await tester.tap(barcode);
       await tester.pump();
       expect(tester.testTextInput.isVisible, isTrue);
       await tester.enterText(barcode, '123456');

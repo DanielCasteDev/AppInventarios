@@ -1,3 +1,5 @@
+import '/custom_code/quantity_display.dart';
+import '/custom_code/document_partner_header.dart';
 import '/backend/api_requests/api_load_state.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/custom_code/embalaje_manager.dart';
@@ -16,11 +18,14 @@ class DetallePaqueteWidget extends StatefulWidget {
     super.key,
     required this.docEntry,
     required this.docInterno,
+    this.docNum,
     required this.numeroPaquete,
   });
 
   final int? docEntry;
   final String? docInterno;
+  // SAP folio for display only; API identifiers remain docEntry/docInterno.
+  final String? docNum;
   final int? numeroPaquete;
 
   static String routeName = 'DetallePaquete';
@@ -34,6 +39,17 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
   late DetallePaqueteModel _model;
   late ScrollController _disponiblesScrollController;
   late ScrollController _contenidoScrollController;
+  late Future<List<ApiCallResponse>> _paqueteFuture;
+
+  Future<List<ApiCallResponse>> _loadPaquete() => Future.wait([
+        WSInventariosGroup.articulosDisponiblesEmbalajeCall.call(
+          docCode: widget.docInterno,
+        ),
+        WSInventariosGroup.contenidoPaqueteCall.call(
+          docCode: widget.docInterno,
+          packageNum: widget.numeroPaquete ?? 1,
+        ),
+      ]);
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -43,6 +59,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
     _model = createModel(context, () => DetallePaqueteModel());
     _disponiblesScrollController = ScrollController();
     _contenidoScrollController = ScrollController();
+    _paqueteFuture = _loadPaquete();
   }
 
   @override
@@ -66,6 +83,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
       child: Scaffold(
         key: scaffoldKey,
         appBar: AppBar(
+
           backgroundColor: FlutterFlowTheme.of(context).primary,
           automaticallyImplyLeading: false,
           leading: FlutterFlowIconButton(
@@ -83,7 +101,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
             },
           ),
           title: Text(
-            'It One - Inventarios Móviles',
+            'Folio SAP: ${widget.docNum?.isNotEmpty == true ? widget.docNum : "Sin folio SAP"}',
             style: FlutterFlowTheme.of(context).titleMedium.override(
                   font: GoogleFonts.readexPro(
                     fontWeight: FontWeight.w600,
@@ -103,17 +121,11 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
         body: SafeArea(
           top: true,
           child: FutureBuilder<List<ApiCallResponse>>(
-            future: Future.wait([
-              WSInventariosGroup.articulosDisponiblesEmbalajeCall.call(
-                docCode: widget.docInterno,
-              ),
-              WSInventariosGroup.contenidoPaqueteCall.call(
-                docCode: widget.docInterno,
-                packageNum: numPaq,
-              ),
-            ]),
+            future: _paqueteFuture,
             builder: (context, snapshot) {
-        final loadState = apiLoadState(snapshot, onRetry: () => setState(() {}), fullScreen: false);
+        final loadState = apiLoadState(snapshot, onRetry: () => setState(() {
+          _paqueteFuture = _loadPaquete();
+        }), fullScreen: false);
         if (loadState != null) return loadState;
               if (!snapshot.hasData) {
                 return Center(
@@ -243,6 +255,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
                 mainAxisSize: MainAxisSize.max,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  DocumentPartnerHeader(docInterno: widget.docInterno),
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsetsDirectional.fromSTEB(
@@ -466,7 +479,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
                                                       ),
                                                     ),
                                                     child: Text(
-                                                      '${(item['disponible'] as num).toStringAsFixed(0)}',
+                                                      '${quantityDisplay(item['disponible'])}',
                                                       style: FlutterFlowTheme
                                                               .of(context)
                                                           .bodyMedium
@@ -612,6 +625,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
                                       return;
                                     }
 
+                                    if (!mounted) return;
                                     EmbalajeManager().transferToPackage(
                                       docInterno: docId,
                                       numeroPaquete: numPaq,
@@ -629,6 +643,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
                                       _model.selectedItemMaxDisponible = null;
                                       _model.selectedUomEntry = null;
                                       _model.cantidadController?.clear();
+                                      _paqueteFuture = _loadPaquete();
                                     });
                                   },
                                   child: Container(
@@ -685,9 +700,19 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
                                           '⬆️ [DetallePaquete] Removiendo artículo del paquete #$numPaq: itemCode=${_model.selectedItemContenido}, qty=$qty, codeLinea=${_model.selectedItemContenidoCodeLinea}');
                                     }
 
+                                    if (qty > (_model.selectedItemContenidoCantidad ?? 0)) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text(
+                                          'La cantidad supera lo que contiene el paquete.',
+                                        )),
+                                      );
+                                      return;
+                                    }
+
                                     try {
                                       final ApiCallResponse quitRes;
-                                      if (_model.selectedItemContenidoCodeLinea !=
+                                      if (qty == _model.selectedItemContenidoCantidad &&
+                                          _model.selectedItemContenidoCodeLinea !=
                                               null &&
                                           _model.selectedItemContenidoCodeLinea! >
                                               0) {
@@ -742,6 +767,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
                                       return;
                                     }
 
+                                    if (!mounted) return;
                                     EmbalajeManager().transferFromPackage(
                                       docInterno: docId,
                                       numeroPaquete: numPaq,
@@ -756,6 +782,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
                                       _model.selectedItemContenidoCodeLinea =
                                           null;
                                       _model.cantidadController?.clear();
+                                      _paqueteFuture = _loadPaquete();
                                     });
                                   },
                                   child: Container(
@@ -1022,7 +1049,7 @@ class _DetallePaqueteWidgetState extends State<DetallePaqueteWidget> {
                                                       ),
                                                     ),
                                                     child: Text(
-                                                      '${(entry['cantidad'] as num).toStringAsFixed(0)}',
+                                                      '${quantityDisplay(entry['cantidad'])}',
                                                       style: FlutterFlowTheme
                                                               .of(context)
                                                           .bodyMedium

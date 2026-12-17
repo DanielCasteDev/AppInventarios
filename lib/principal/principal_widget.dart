@@ -1,3 +1,5 @@
+import '/custom_code/swipe_delete_document.dart';
+import '/traslados/transferencia_data.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/backend/api_requests/api_load_state.dart';
 import '/conteos/conteo_data.dart';
@@ -34,7 +36,86 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
 
+  final _eliminando = <String>{};
+
+  Future<void> _eliminarDocumento(dynamic documento) async {
+    final code = conteoText(documento, ['code']);
+    final usuario = FFAppState().idUsuario;
+    if (_eliminando.contains(code)) return;
+    setState(() => _eliminando.add(code));
+    try {
+      final confirmar = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        content: Text(FFAppState().TipoDoc == 3
+            ? '¿Eliminar este documento interno de transferencia y todos sus artículos capturados? No se elimina ni cancela la transferencia en SAP ni la solicitud de traslado original.'
+            : '¿Eliminar este documento y todos sus artículos capturados?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Eliminar')),
+        ],
+      ));
+      if (confirmar != true || !mounted) return;
+      final response = await EliminarDocumentoAbiertoCall().call(code: code, usuario: usuario);
+      if (!mounted) return;
+      if (!response.hasFailure) {
+        // Descarta las rutas de captura anteriores para no volver a un documento eliminado.
+        FFAppState().update(() {
+          FFAppState().MiLista = [];
+          FFAppState().Ubicaciones = '';
+          FFAppState().codigoBarras = '';
+          FFAppState().globalBarcode = '';
+        });
+        _documentosResultados.clear();
+        _documentosFutures.clear();
+        _recargarDocumentos();
+        context.goNamed(PrincipalWidget.routeName);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(response.userMessage)));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo eliminar el documento. Actualiza la lista antes de reintentar.')));
+    } finally {
+      if (mounted) setState(() => _eliminando.remove(code));
+    }
+  }
+
   final animationsMap = <String, AnimationInfo>{};
+
+  final _documentosFutures = <String, Future<ApiCallResponse>>{};
+  final _documentosResultados = <String, ApiCallResponse>{};
+  int _documentosVersion = -1;
+  String get _documentosKey => [FFAppState().idUsuario, FFAppState().TipoDoc].join(':');
+
+  Future<ApiCallResponse> _consultarDocumentos() {
+    final version = FFAppState().documentosAbiertosVersion;
+    if (_documentosVersion != version) {
+      _documentosFutures.clear();
+      _documentosVersion = version;
+    }
+    final key = _documentosKey;
+    return _documentosFutures.putIfAbsent(key, () =>
+      WSInventariosGroup.documentosAbiertosCall.call(
+        tipo: FFAppState().TipoDoc, usuario: FFAppState().idUsuario,
+      ).then((response) {
+        if (!response.hasFailure && version == FFAppState().documentosAbiertosVersion) {
+          _documentosResultados[key] = response;
+        }
+        return response;
+      }));
+  }
+
+  void _recargarDocumentos() {
+    if (!mounted) return;
+    setState(() => _documentosFutures.remove(_documentosKey));
+  }
+
+  Future<void> _abrirDocumento(String routeName,
+      {Map<String, String> queryParameters = const {}}) async {
+    await context.pushNamed(routeName, queryParameters: queryParameters);
+    if (!mounted) return;
+    _documentosFutures.clear();
+    _recargarDocumentos();
+  }
+
 
   @override
   void initState() {
@@ -145,10 +226,9 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
     context.watch<FFAppState>();
 
     return FutureBuilder<ApiCallResponse>(
-      future: WSInventariosGroup.documentosAbiertosCall.call(
-        tipo: FFAppState().TipoDoc,
-        usuario: FFAppState().idUsuario,
-      ),
+      key: ValueKey(_documentosKey),
+      initialData: _documentosResultados[_documentosKey],
+      future: _consultarDocumentos(),
       builder: (context, snapshot) {
         final principalDocumentosAbiertosResponse = snapshot.data;
 
@@ -533,7 +613,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                           -0.9, 0.0),
                                                   child: FFButtonWidget(
                                                     onPressed: () async {
-                                                      context.pushNamed(
+                                                      _abrirDocumento(
                                                           EntradaMercanciasWidget
                                                               .routeName);
                                                     },
@@ -769,7 +849,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                           -0.76, 0.0),
                                                   child: FFButtonWidget(
                                                     onPressed: () async {
-                                                      context.pushNamed(
+                                                      _abrirDocumento(
                                                           SalidaMercanciasWidget
                                                               .routeName);
                                                     },
@@ -1004,7 +1084,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                           -0.76, 0.0),
                                                   child: FFButtonWidget(
                                                     onPressed: () async {
-                                                      context.pushNamed(
+                                                      _abrirDocumento(
                                                           TrasladosWidget
                                                               .routeName);
                                                     },
@@ -1223,7 +1303,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                       children: [
                                         FFButtonWidget(
                                           onPressed: () {
-                                            context.pushNamed(
+                                            _abrirDocumento(
                                                 NuevoConteoWidget.routeName);
                                           },
                                           text: 'Nueva',
@@ -1353,7 +1433,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                 ],
                                 controller: _model.tabBarController,
                                 onTap: (i) async {
-                                  [() async {}][i]();
+                                  _recargarDocumentos();
                                 },
                               ),
                             ),
@@ -1367,7 +1447,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                     child: Builder(
                                       builder: (context) {
                                         final state = apiLoadState(snapshot,
-                                            onRetry: () => setState(() {}));
+                                            onRetry: _recargarDocumentos);
                                         if (state != null) return state;
                                         final response = principalDocumentosAbiertosResponse!;
                                         final body = response.jsonBody;
@@ -1376,7 +1456,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                           return apiLoadState(
                                             AsyncSnapshot.withError(ConnectionState.done,
                                               StateError('La API no devolvió una lista válida de documentos. Intenta de nuevo o consulta al administrador.')),
-                                            onRetry: () => setState(() {}),
+                                            onRetry: _recargarDocumentos,
                                           )!;
                                         }
                                         final list = rows is List ? rows : [];
@@ -1384,10 +1464,11 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                             ? list.map((row) => {
                                                 'code': conteoValue(row, ['Code']),
                                                 'baseEntry': conteoValue(row, ['BaseEntry']),
+                                                'docNum': conteoValue(row, ['DocNum']),
                                                 'referencia': conteoValue(row, ['Referencia']),
                                                 'fecha': conteoValue(row, ['Fecha']),
                                               }).toList()
-                                            : list;
+                                            : FFAppState().TipoDoc == 3 ? list.map(transferenciaJson).toList() : list;
 
                                         if (documentosAbiertos.isEmpty) {
                                           return Padding(
@@ -1489,7 +1570,12 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                               padding: const EdgeInsetsDirectional
                                                   .fromSTEB(
                                                       0.0, 0.0, 0.0, 12.0),
-                                              child: Container(
+                                              child: SwipeDeleteDocument(
+                                                key: ValueKey(_documentosKey + ':' + conteoText(documentosAbiertosItem, ['code'])),
+                                                enabled: [1, 2, 3].contains(FFAppState().TipoDoc),
+                                                busy: _eliminando.contains(conteoText(documentosAbiertosItem, ['code'])),
+                                                onDelete: () => _eliminarDocumento(documentosAbiertosItem),
+                                                child: Container(
                                                 width: double.infinity,
                                                 decoration: BoxDecoration(
                                                   color: FlutterFlowTheme.of(
@@ -1633,7 +1719,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                                   ),
                                                             ),
                                                           ),
-                                                          Padding(
+                                                          Expanded(child: Padding(
                                                             padding:
                                                                 const EdgeInsetsDirectional
                                                                     .fromSTEB(
@@ -1642,10 +1728,9 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                                         0.0,
                                                                         0.0),
                                                             child: Text(
-                                                              getJsonField(
-                                                                documentosAbiertosItem,
-                                                                r'''$.socio''',
-                                                              ).toString(),
+                                                              (conteoText(documentosAbiertosItem, ['nombreSocio']).trim().isNotEmpty ? conteoText(documentosAbiertosItem, ['nombreSocio']) : conteoText(documentosAbiertosItem, ['socio'])),
+                                                              maxLines: 2,
+                                                              overflow: TextOverflow.ellipsis,
                                                               style: FlutterFlowTheme
                                                                       .of(context)
                                                                   .labelMedium
@@ -1675,7 +1760,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                                         .fontStyle,
                                                                   ),
                                                             ),
-                                                          ),
+                                                          )),
                                                         ],
                                                       ),
                                                       Row(
@@ -1691,7 +1776,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                                         0.0,
                                                                         0.0),
                                                             child: Text(
-                                                              'Solicitud base: ',
+                                                              'Folio SAP: ',
                                                               style: FlutterFlowTheme
                                                                       .of(context)
                                                                   .labelMedium
@@ -1731,10 +1816,9 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                                         0.0,
                                                                         0.0),
                                                             child: Text(
-                                                              getJsonField(
-                                                                documentosAbiertosItem,
-                                                                r'''$.baseEntry''',
-                                                              ).toString(),
+                                                              conteoText(documentosAbiertosItem, ['DocNum']).isEmpty
+                                                                  ? 'Sin folio SAP'
+                                                                  : conteoText(documentosAbiertosItem, ['DocNum']),
                                                               style: FlutterFlowTheme
                                                                       .of(context)
                                                                   .labelMedium
@@ -1870,18 +1954,22 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                                 const AlignmentDirectional(
                                                                     0.0, 0.0),
                                                             child: FFButtonWidget(
-                                                                  onPressed:
+                                                                  onPressed: _eliminando.contains(conteoText(documentosAbiertosItem, ['code'])) ? null :
                                                                       () async {
                                                                     if (FFAppState().TipoDoc == 4) {
                                                                       final docCode = conteoText(documentosAbiertosItem, ['Code']);
                                                                       if (docCode.isEmpty) return;
-                                                                      context.pushNamed(CapturaEntradaWidget.routeName,
-                                                                        queryParameters: {'docInterno': docCode,
+                                                                      _abrirDocumento(CapturaEntradaWidget.routeName,
+                                                                        queryParameters: {
+                                                                          'docNum': conteoText(documentosAbiertosItem, ['DocNum']), 'docInterno': docCode,
                                                                           'docEntry': conteoText(documentosAbiertosItem, ['BaseEntry'])});
                                                                     } else if (FFAppState().TipoDoc == 3) {
-                                                                      context.pushNamed(
+                                                                      _abrirDocumento(
                                                                         CapturaTrasladoWidget.routeName,
                                                                         queryParameters: {
+                                                                          'transferenciaDirecta': esTransferenciaDirecta(documentosAbiertosItem).toString(),
+                                                                          'almacenO': conteoText(documentosAbiertosItem, ['AlmacenO']),
+                                                                          'almacenD': conteoText(documentosAbiertosItem, ['AlmacenD']),
                                                                           'docCode': serializeParam(
                                                                             getJsonField(
                                                                               documentosAbiertosItem,
@@ -1897,22 +1985,16 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                                             ParamType.int,
                                                                           ),
                                                                           'docNum': serializeParam(
-                                                                            getJsonField(
-                                                                              documentosAbiertosItem,
-                                                                              r'''$.referencia''',
-                                                                            )?.toString() ??
-                                                                                getJsonField(
-                                                                                  documentosAbiertosItem,
-                                                                                  r'''$.baseEntry''',
-                                                                                ).toString(),
+                                                                            conteoText(documentosAbiertosItem, ['DocNum']),
                                                                             ParamType.String,
                                                                           ),
                                                                         }.withoutNulls,
                                                                       );
                                                                     } else {
-                                                                      context.pushNamed(
+                                                                      _abrirDocumento(
                                                                         CapturaEntradaWidget.routeName,
                                                                         queryParameters: {
+                                                                          'docNum': conteoText(documentosAbiertosItem, ['DocNum']),
                                                                           'docEntry': serializeParam(
                                                                             getJsonField(
                                                                               documentosAbiertosItem,
@@ -1988,7 +2070,7 @@ class _PrincipalWidgetState extends State<PrincipalWidget>
                                                   ),
                                                 ),
                                               ).animateOnPageLoad(animationsMap[
-                                                  'containerOnPageLoadAnimation3']!),
+                                                  'containerOnPageLoadAnimation3']!)),
                                             );
                                           },
                                         );

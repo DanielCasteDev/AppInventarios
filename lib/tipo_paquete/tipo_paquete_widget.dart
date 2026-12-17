@@ -1,3 +1,4 @@
+import '/custom_code/document_partner_header.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/custom_code/embalaje_manager.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -15,10 +16,13 @@ class TipoPaqueteWidget extends StatefulWidget {
     super.key,
     required this.docEntry,
     required this.docInterno,
+    this.docNum,
   });
 
   final int? docEntry;
   final String? docInterno;
+  // SAP folio for display only; API identifiers remain docEntry/docInterno.
+  final String? docNum;
 
   static String routeName = 'TipoPaquete';
   static String routePath = '/tipoPaquete';
@@ -63,6 +67,7 @@ class _TipoPaqueteWidgetState extends State<TipoPaqueteWidget> {
       child: Scaffold(
         key: scaffoldKey,
         appBar: AppBar(
+
           backgroundColor: FlutterFlowTheme.of(context).primary,
           automaticallyImplyLeading: false,
           leading: FlutterFlowIconButton(
@@ -80,7 +85,7 @@ class _TipoPaqueteWidgetState extends State<TipoPaqueteWidget> {
             },
           ),
           title: Text(
-            'It One - Inventarios Móviles',
+            'Folio SAP: ${widget.docNum?.isNotEmpty == true ? widget.docNum : "Sin folio SAP"}',
             style: FlutterFlowTheme.of(context).titleMedium.override(
                   font: GoogleFonts.readexPro(
                     fontWeight: FontWeight.w600,
@@ -103,6 +108,7 @@ class _TipoPaqueteWidgetState extends State<TipoPaqueteWidget> {
             mainAxisSize: MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+                  DocumentPartnerHeader(docInterno: widget.docInterno),
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsetsDirectional.fromSTEB(

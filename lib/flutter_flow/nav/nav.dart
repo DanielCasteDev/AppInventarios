@@ -116,6 +116,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: CapturaConteoWidget.routeName,
           path: CapturaConteoWidget.routePath,
           builder: (context, params) => CapturaEntradaWidget(
+            docNum: params.getParam<String>('docNum', ParamType.String),
             docEntry: null,
             docInterno: params.getParam<String>('docCode', ParamType.String) ?? '',
           ),
@@ -129,6 +130,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: CapturaEntradaWidget.routeName,
           path: CapturaEntradaWidget.routePath,
           builder: (context, params) => CapturaEntradaWidget(
+            docNum: params.getParam<String>('docNum', ParamType.String),
             docEntry: params.getParam(
               'docEntry',
               ParamType.int,
@@ -153,6 +155,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: CapturaArticulosWidget.routeName,
           path: CapturaArticulosWidget.routePath,
           builder: (context, params) => CapturaArticulosWidget(
+            docNum: params.getParam<String>('docNum', ParamType.String),
             linea: params.getParam<String>('linea', ParamType.String),
             ubicacion: params.getParam<String>('ubicacion', ParamType.String),
             codigoBarras: params.getParam<String>('codigoBarras', ParamType.String),
@@ -199,6 +202,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: ArticulosCapturadosWidget.routeName,
           path: ArticulosCapturadosWidget.routePath,
           builder: (context, params) => ArticulosCapturadosWidget(
+            docNum: params.getParam<String>('docNum', ParamType.String),
             docEntry: params.getParam(
               'docEntry',
               ParamType.int,
@@ -218,6 +222,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: CapturaRapidaWidget.routeName,
           path: CapturaRapidaWidget.routePath,
           builder: (context, params) => CapturaRapidaWidget(
+            docNum: params.getParam<String>('docNum', ParamType.String),
             docEntry: params.getParam(
               'docEntry',
               ParamType.int,
@@ -275,6 +280,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: ListaEmbalajeWidget.routeName,
           path: ListaEmbalajeWidget.routePath,
           builder: (context, params) => ListaEmbalajeWidget(
+            docNum: params.getParam<String>('docNum', ParamType.String),
             docEntry: params.getParam(
               'docEntry',
               ParamType.int,
@@ -289,6 +295,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: TipoPaqueteWidget.routeName,
           path: TipoPaqueteWidget.routePath,
           builder: (context, params) => TipoPaqueteWidget(
+            docNum: params.getParam<String>('docNum', ParamType.String),
             docEntry: params.getParam(
               'docEntry',
               ParamType.int,
@@ -303,6 +310,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: DetallePaqueteWidget.routeName,
           path: DetallePaqueteWidget.routePath,
           builder: (context, params) => DetallePaqueteWidget(
+            docNum: params.getParam<String>('docNum', ParamType.String),
             docEntry: params.getParam(
               'docEntry',
               ParamType.int,
@@ -326,6 +334,9 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: CapturaTrasladoWidget.routeName,
           path: CapturaTrasladoWidget.routePath,
           builder: (context, params) => CapturaTrasladoWidget(
+            transferenciaDirecta: params.getParam('transferenciaDirecta', ParamType.bool) ?? false,
+            almacenO: params.getParam('almacenO', ParamType.String) ?? '',
+            almacenD: params.getParam('almacenD', ParamType.String) ?? '',
             docCode: params.getParam(
               'docCode',
               ParamType.String,

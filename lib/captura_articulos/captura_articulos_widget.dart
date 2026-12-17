@@ -1,3 +1,8 @@
+import '/custom_code/quantity_display.dart';
+import '/custom_code/document_partner_header.dart';
+import '/custom_code/salida_lot_summary.dart';
+import '/custom_code/entrada_location.dart';
+import '/custom_code/article_description.dart';
 import '/custom_code/barcode_quantity.dart';
 import '/conteos/conteo_data.dart';
 import '/conteos/conteo_capture.dart';
@@ -21,6 +26,7 @@ class CapturaArticulosWidget extends StatefulWidget {
     super.key,
     required this.docEntry,
     required this.docInterno,
+    this.docNum,
     required this.itemCode,
     required this.nombreArticulo,
     required this.cantidad,
@@ -36,6 +42,8 @@ class CapturaArticulosWidget extends StatefulWidget {
 
   final int? docEntry;
   final String? docInterno;
+  // SAP folio for display only; API identifiers remain docEntry/docInterno.
+  final String? docNum;
   final String? itemCode;
   final String? nombreArticulo;
   final String? cantidad;
@@ -59,6 +67,105 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
   late CapturaArticulosModel _model;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
+  dynamic _additionalDescriptionArticle;
+  Future<String>? _entradaLocation;
+  String? _cantidadPendiente;
+  bool _pendienteRefreshing = false;
+  bool _pendienteError = false;
+
+  bool get _mostrarPendiente => (widget.itemCode ?? '').isNotEmpty &&
+      (FFAppState().TipoDoc == 1 || FFAppState().TipoDoc == 2);
+
+  Future<void> _actualizarPendiente() async {
+    if (!_mostrarPendiente) return;
+    setState(() { _pendienteRefreshing = true; _pendienteError = false; });
+    try {
+      final response = await WSInventariosGroup.articulosPendientesCall.call(docCode: widget.docInterno);
+      if (response.hasFailure) throw StateError(response.userMessage);
+      final rows = conteoRows(response.jsonBody);
+      final matches = rows.where((row) =>
+        conteoText(row, ['itemCode']) == widget.itemCode &&
+        ((widget.almacen ?? '').isEmpty || conteoText(row, ['almacen']) == widget.almacen) &&
+        ((widget.linea ?? '').isEmpty || conteoText(row, ['lineNum', 'linea']) == widget.linea)).toList();
+      if (matches.length > 1) throw StateError('No se pudo identificar la línea de la orden.');
+      final quantity = matches.isEmpty ? 0 : conteoValue(matches.single, ['cantidadPendiente']);
+      if (quantity == null) throw StateError('La respuesta no incluye la cantidad pendiente.');
+      if (mounted) setState(() => _cantidadPendiente = quantityDisplay(quantity));
+    } catch (_) {
+      if (mounted) setState(() => _pendienteError = true);
+    } finally {
+      if (mounted) setState(() => _pendienteRefreshing = false);
+    }
+  }
+
+  String _salidaLote = '';
+  String _salidaAlmacen = '';
+  String _salidaDisponible = '';
+  int _salidaRevision = 0;
+  bool _salidaRefreshing = false;
+
+  dynamic _salidaValue(ApiCallResponse? response, String key) {
+    final body = response?.jsonBody;
+    if (body is! Map) return null;
+    final values = body['valores'] ?? body['Valores'];
+    if (values is! Map) return null;
+    return values[key] ?? values[key[0].toUpperCase() + key.substring(1)];
+  }
+
+  void _applySalida(ApiCallResponse? response) {
+    if (FFAppState().TipoDoc != 2) return;
+    _salidaLote = _salidaValue(response, 'loteSugerido')?.toString() ?? '';
+    _salidaAlmacen = _salidaValue(response, 'almacenLoteSugerido')?.toString() ?? '';
+    _salidaDisponible = _salidaValue(response, 'cantidadDisponibleLote')?.toString() ?? '';
+    _model.loteTextController.text = _salidaLote;
+  }
+
+  Future<void> _refreshSalida() async {
+    if (FFAppState().TipoDoc != 2) return;
+    final revision = ++_salidaRevision;
+    final barcode = _model.codigoBarrasTextController.text.trim();
+    final location = _model.ubicacionTextController.text.trim();
+    setState(() { _applySalida(null); _salidaRefreshing = barcode.isNotEmpty; });
+    if (barcode.isEmpty) return;
+    try {
+      final response = await WSInventariosGroup.leerCodigoBarrasCall.call(
+        codigoBarras: barcode, almacen: _requestAlmacen,
+        docCode: widget.docInterno, ubicacionO: location,
+      );
+      if (!mounted || revision != _salidaRevision) return;
+      if (_model.codigoBarrasTextController.text.trim() != barcode ||
+          _model.ubicacionTextController.text.trim() != location) return;
+      if (!captureSaveSucceeded(response)) {
+        await showCaptureSaveError(context, response);
+        return;
+      }
+      setState(() { _model.codigobarras = response; _applySalida(response); });
+    } catch (_) {
+      if (mounted && revision == _salidaRevision) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:
+          Text('No se pudo actualizar el lote. Consulta el c\u00f3digo antes de capturar.')));
+      }
+    } finally {
+      if (mounted && revision == _salidaRevision) setState(() => _salidaRefreshing = false);
+    }
+  }
+
+
+  void _loadEntradaLocation() {
+    if (FFAppState().TipoDoc != 1) return;
+    final almacen = (widget.almacen ?? '').trim().isNotEmpty
+        ? widget.almacen!.trim() : FFAppState().almacen.trim();
+    _entradaLocation = loadEntradaLocation(widget.docInterno, almacen);
+    _entradaLocation!.then((value) {
+      if (!mounted) return;
+      setState(() => _model.ubicacionTextController.text = value);
+    }, onError: (Object error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo consultar la ubicación. Vuelve a abrir la captura.')),
+      );
+    });
+  }
   Map<String, dynamic>? _conteoRow;
   String? _conteoBarcode;
 
@@ -66,9 +173,11 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => CapturaArticulosModel());
+    _cantidadPendiente = quantityDisplay(widget.cantidad);
 
     _model.ubicacionTextController ??= TextEditingController();
     _model.ubicacionFocusNode ??= FocusNode();
+    _loadEntradaLocation();
 
     _model.textController2 ??= TextEditingController();
     _model.textFieldFocusNode ??= FocusNode();
@@ -104,14 +213,14 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
   }
 
   Future<void> _leerConteo(String barcode) async {
-    if (_model.isLoading || barcode.trim().isEmpty) return;
+    if (_model.isLoading || _salidaRefreshing || barcode.trim().isEmpty) return;
     setState(() { _model.isLoading = true; _model.loadingMessage = 'Consultando código...'; });
     _conteoRow = null;
     try {
       final row = await resolverArticuloConteo(context,
           docCode: widget.docInterno ?? '', barcode: barcode, linea: widget.linea ?? '');
       if (!mounted || row == null) return;
-      _conteoRow = row;
+      _conteoRow = row; _additionalDescriptionArticle = row;
       _conteoBarcode = barcode.trim();
       _model.codigoBarrasTextController.text = barcode.trim();
       _model.textField1TextController.text = conteoText(row, ['itemName']);
@@ -132,7 +241,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
   }
 
   Future<void> _capturarConteo() async {
-    if (_model.isLoading) return;
+    if (_model.isLoading || _salidaRefreshing) return;
     if (_conteoRow == null || _conteoBarcode != _model.codigoBarrasTextController.text.trim()) {
       await _leerConteo(_model.codigoBarrasTextController.text);
     }
@@ -186,6 +295,8 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
 
   bool _showBarcodeResult(ApiCallResponse? response) {
     if (!mounted) return false;
+    _model.codigobarras = response;
+    _applySalida(captureSaveSucceeded(response) ? response : null);
     final itemCode = getJsonField(response?.jsonBody, r'''$.valores.itemCode''')
         ?.toString()
         .trim();
@@ -231,6 +342,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
       child: Scaffold(
         key: scaffoldKey,
         appBar: AppBar(
+
           backgroundColor: FlutterFlowTheme.of(context).primary,
           automaticallyImplyLeading: false,
           leading: FlutterFlowIconButton(
@@ -347,11 +459,12 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                           ],
                                         ),
                                       ),
+                                    DocumentPartnerHeader(docInterno: widget.docInterno),
                                       Row(
                                         mainAxisSize: MainAxisSize.max,
                                         children: [
                                           Text(
-                                            'Documento interno captura:  ',
+                                            'Folio SAP:  ',
                                             style: FlutterFlowTheme.of(context)
                                                 .bodyMedium
                                                 .override(
@@ -375,8 +488,8 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                           ),
                                           Text(
                                             valueOrDefault<String>(
-                                              widget.docInterno,
-                                              '0',
+                                              widget.docNum,
+                                              'Sin folio SAP',
                                             ),
                                             style: FlutterFlowTheme.of(context)
                                                 .bodyMedium
@@ -486,14 +599,13 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                       ),
                       if (FFAppState().TipoDoc == 4 && (widget.linea ?? '').isNotEmpty)
                         Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: Text('Cantidad pendiente: ${widget.cantidad ?? '—'}',
+                          child: Text('Cantidad pendiente: ${quantityDisplay(widget.cantidad ?? '—')}',
                             style: FlutterFlowTheme.of(context).bodyMedium)),
                       SizedBox(
                         child: Padding(
                           padding: const EdgeInsetsDirectional.fromSTEB(
                               20.0, 20.0, 20.0, 10.0),
                           child: Container(
-                            height: 430.0,
                             decoration: BoxDecoration(
                               color: FlutterFlowTheme.of(context)
                                   .secondaryBackground,
@@ -589,13 +701,14 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                         Expanded(
                                           child: Container(
                                             child: TextFormField(
-                                                  readOnly: FFAppState().TipoDoc == 4,
+                                                  readOnly: FFAppState().TipoDoc == 1 || FFAppState().TipoDoc == 4,
                                               controller: _model
                                                   .ubicacionTextController,
+                                              onChanged: (_) { _refreshSalida(); },
                                               focusNode:
                                                   _model.ubicacionFocusNode,
-                                              autofocus: true,
-                                              enabled: true,
+                                              autofocus: FFAppState().TipoDoc != 1,
+                                              enabled: !_model.isLoading,
                                               obscureText: false,
                                               decoration: InputDecoration(
                                                 isDense: true,
@@ -703,9 +816,9 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                           8.0),
                                                 ),
                                                 filled: true,
-                                                fillColor:
-                                                    FlutterFlowTheme.of(context)
-                                                        .secondaryBackground,
+                                                fillColor: FFAppState().TipoDoc == 1
+                                                    ? FlutterFlowTheme.of(context).alternate
+                                                    : FlutterFlowTheme.of(context).secondaryBackground,
                                               ),
                                               style:
                                                   FlutterFlowTheme.of(context)
@@ -975,7 +1088,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                               autocorrect: false,
                                               enableSuggestions: false,
                                               onFieldSubmitted: (_) async {
-                                                if (_model.isLoading) return;
+                                                if (_model.isLoading || _salidaRefreshing) return;
                                                 if (FFAppState().TipoDoc == 4) {
                                                   await _leerConteo(_model.codigoBarrasTextController.text);
                                                   return;
@@ -1024,6 +1137,8 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                         .codigoBarrasTextController
                                                         .text,
                                                     almacen: requestAlmacen,
+                                                    docCode: FFAppState().TipoDoc == 2 ? widget.docInterno : null,
+                                                    ubicacionO: FFAppState().TipoDoc == 2 ? _model.ubicacionTextController.text.trim() : null,
                                                   );
                                                 } finally {
                                                   _model.isLoading = false;
@@ -1052,6 +1167,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                         ''),
                                                     r'''$.valores.itemName''',
                                                   ).toString();
+ _additionalDescriptionArticle = getJsonField(_model.codigobarras?.jsonBody, r'''$.valores''');
                                                   safeSetState(() {});
                                                   FFAppState().unidad =
                                                       getJsonField(
@@ -1078,16 +1194,14 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                   if (FFAppState().TipoDoc == 2 || FFAppState().TipoDoc == 4) {
                                                     safeSetState(() {
                                                       _model.loteTextController?.text =
-                                                          getJsonField(
-                                                                (_model.codigobarras
-                                                                        ?.jsonBody ??
-                                                                    ''),
-                                                                r'''$.valores.loteSugerido''',
-                                                              )?.toString() ??
+                                                          _salidaValue(_model.codigobarras, 'loteSugerido')?.toString() ??
                                                               '';
                                                     });
                                                   }
                                                   HapticFeedback.lightImpact();
+                                                  if (mounted && FFAppState().TipoDoc == 2) {
+                                                    _model.cantidadFocusNode?.requestFocus();
+                                                  }
                                                 } else {
                                                   await showDialog(
                                                     context: context,
@@ -1119,7 +1233,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
 
                                                 safeSetState(() {});
                                               },
-                                              autofocus: false,
+                                              autofocus: FFAppState().TipoDoc == 1,
                                               enabled: true,
                                               obscureText: false,
                                               decoration: InputDecoration(
@@ -1288,7 +1402,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                               size: 24.0,
                                             ),
                                             onPressed: () async {
-                                              if (_model.isLoading) return;
+                                              if (_model.isLoading || _salidaRefreshing) return;
                                               if (FFAppState().TipoDoc == 4) {
                                                 await actions.scanBarcode(context);
                                                 if (mounted) await _leerConteo(FFAppState().globalBarcode);
@@ -1346,6 +1460,8 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                         .call(
                                                   codigoBarras: scannedCode,
                                                   almacen: requestAlmacen,
+                                                  docCode: FFAppState().TipoDoc == 2 ? widget.docInterno : null,
+                                                  ubicacionO: FFAppState().TipoDoc == 2 ? _model.ubicacionTextController.text.trim() : null,
                                                 );
                                               } finally {
                                                 _model.isLoading = false;
@@ -1378,6 +1494,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                       ''),
                                                   r'''$.valores.itemName''',
                                                 ).toString();
+ _additionalDescriptionArticle = getJsonField(_model.codigobar?.jsonBody, r'''$.valores''');
                                                 safeSetState(() {});
                                                 safeSetState(() {
                                                   _model.textController2?.text =
@@ -1392,16 +1509,14 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                 if (FFAppState().TipoDoc == 2 || FFAppState().TipoDoc == 4) {
                                                   safeSetState(() {
                                                     _model.loteTextController?.text =
-                                                        getJsonField(
-                                                              (_model.codigobar
-                                                                      ?.jsonBody ??
-                                                                  ''),
-                                                              r'''$.valores.loteSugerido''',
-                                                            )?.toString() ??
+                                                        _salidaValue(_model.codigobar, 'loteSugerido')?.toString() ??
                                                             '';
                                                   });
                                                 }
                                                 HapticFeedback.lightImpact();
+                                                if (mounted && FFAppState().TipoDoc == 2) {
+                                                  _model.cantidadFocusNode?.requestFocus();
+                                                }
                                               } else {
                                                 await showDialog(
                                                   context: context,
@@ -1478,11 +1593,16 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                   _model.loteTextController,
                                               focusNode: _model.loteFocusNode,
                                               autofocus: false,
-                                              enabled: true,
+                                              enabled: false,
+                                              readOnly: true,
                                               obscureText: false,
                                               decoration: InputDecoration(
                                                 isDense: true,
                                                 hintText: 'Lote sugerido',
+                                                disabledBorder: OutlineInputBorder(
+                                                  borderSide: const BorderSide(color: Color(0x00000000)),
+                                                  borderRadius: BorderRadius.circular(8.0),
+                                                ),
                                                 enabledBorder:
                                                     OutlineInputBorder(
                                                   borderSide: BorderSide(
@@ -1510,7 +1630,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                 filled: true,
                                                 fillColor:
                                                     FlutterFlowTheme.of(context)
-                                                        .secondaryBackground,
+                                                        .alternate,
                                               ),
                                               style:
                                                   FlutterFlowTheme.of(context)
@@ -1532,6 +1652,12 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                         ],
                                       ),
                                     ),
+                                  if (FFAppState().TipoDoc == 2)
+                                    SalidaLotSummary(lot: _salidaLote,
+                                      available: _salidaDisponible,
+                                      warehouse: _salidaAlmacen,
+                                      loading: _salidaRefreshing,
+                                      showLot: false),
                                   Padding(
                                     padding: const EdgeInsets.all(6.0),
                                     child: Row(
@@ -1717,6 +1843,18 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                       ],
                                     ),
                                   ),
+                                  ArticleDescription(_additionalDescriptionArticle),
+                                  if (_mostrarPendiente)
+                                    Padding(
+                                      padding: const EdgeInsets.all(6),
+                                      child: _pendienteError
+                                          ? TextButton(onPressed: _actualizarPendiente,
+                                              child: const Text('Actualizar cantidad pendiente'))
+                                          : Text(_pendienteRefreshing
+                                              ? 'Actualizando cantidad pendiente…'
+                                              : 'Cantidad pendiente: ${_cantidadPendiente?.isNotEmpty == true ? _cantidadPendiente : '—'}',
+                                              style: FlutterFlowTheme.of(context).bodyMedium),
+                                    ),
                                   Padding(
                                     padding: const EdgeInsets.all(6.0),
                                     child: Row(
@@ -1926,7 +2064,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                     await _capturarConteo();
                                     return;
                                   }
-                                  if (_model.isLoading) return;
+                                  if (_model.isLoading || _salidaRefreshing || _pendienteRefreshing) return;
                                   final requestAlmacen = _requestAlmacen;
                                   if (requestAlmacen.isEmpty) {
                                     ScaffoldMessenger.of(context).showSnackBar(
@@ -1969,7 +2107,7 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                           ? _model.loteTextController.text
                                           : '',
                                       almacenO: FFAppState().TipoDoc == 2
-                                          ? requestAlmacen
+                                          ? (_salidaAlmacen.isNotEmpty ? _salidaAlmacen : requestAlmacen)
                                           : '',
                                       almacenD: FFAppState().TipoDoc == 2
                                           ? ''
@@ -1985,7 +2123,9 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                           : '',
                                       ubicacionD: FFAppState().TipoDoc == 2
                                           ? ''
-                                          : _model.ubicacionTextController.text,
+                                          : FFAppState().TipoDoc == 1
+                                              ? await _entradaLocation!
+                                              : _model.ubicacionTextController.text,
                                     );
                                   } finally {
                                     _model.isLoading = false;
@@ -1995,6 +2135,8 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                   if (!mounted) return;
                                   if (captureSaveSucceeded(
                                       _model.resultadoGuardarArticulo)) {
+                                    await _actualizarPendiente();
+                                    if (!mounted) return;
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
                                         content: Text(
@@ -2011,6 +2153,11 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                                 .success,
                                       ),
                                     );
+                                    if (FFAppState().TipoDoc == 2) {
+                                      _model.cantidadTextController?.clear();
+                                      await _refreshSalida();
+                                      return;
+                                    }
                                     safeSetState(() {
                                       _model.textController2?.text =
                                           requestAlmacen;
@@ -2026,11 +2173,15 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                       _model.loteTextController?.text = '';
                                       _model.textField1TextController?.clear();
                                       _model.nombre = '';
+ _additionalDescriptionArticle = null;
                                       _model.articulo = '';
                                       _model.cantidad = '';
                                       _model.codigobarras = null;
                                       _model.codigobar = null;
                                     });
+                                    if (FFAppState().TipoDoc == 1) {
+                                      _model.codigoBarrasFocusNode?.requestFocus();
+                                    }
                                   } else {
                                     await showCaptureSaveError(context,
                                         _model.resultadoGuardarArticulo);
@@ -2084,9 +2235,10 @@ class _CapturaArticulosWidgetState extends State<CapturaArticulosWidget> {
                                   _model.codigobarras = null;
                                   _model.codigobar = null;
                                   _model.nombre = '';
+ _additionalDescriptionArticle = null;
                                   _model.almacen = '';
                                   safeSetState(() {
-                                    _model.ubicacionTextController?.text = '';
+                                    if (FFAppState().TipoDoc != 1) _model.ubicacionTextController?.text = '';
                                     _model.textController2?.text = '';
                                   });
                                   safeSetState(() {

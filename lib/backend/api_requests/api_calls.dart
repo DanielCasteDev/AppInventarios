@@ -1,3 +1,4 @@
+import '/app_state.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import '../schema/structs/index.dart';
@@ -19,6 +20,8 @@ class WSInventariosGroup {
   static Map<String, String> headers = {
     'Content-Type': 'application/json',
   };
+  static TransferenciaDirectaCall transferenciaDirectaCall = TransferenciaDirectaCall();
+  static ProcesarTransferenciaCall procesarTransferenciaCall = ProcesarTransferenciaCall();
   static LoginCall loginCall = LoginCall();
   static ObtenerDetalleOrdenCall obtenerDetalleOrdenCall =
       ObtenerDetalleOrdenCall();
@@ -307,20 +310,20 @@ class GuardarArticuloCall {
       'codigoArticulo': codigoArticulo,
       'nombre': nombre,
       'codigoBarras': codigoBarras,
-      'linea': linea ?? '',
+      if (linea != null) 'linea': linea,
       'cantidad': cantidad,
       'lote': lote,
       'pedimento': '',
       'almacenO': almacenO,
       'almacenD': almacenD,
-      'ubicacionO': ubicacionO,
-      'ubicacionD': ubicacionD,
+      if (ubicacionO != null) 'ubicacionO': ubicacionO,
+      if (ubicacionD != null) 'ubicacionD': ubicacionD,
       'precio': precio,
       'impuesto': '',
       'fecha': fecha,
       'usuario': usuario,
       'tipoDocumento': tipoDocumento,
-      'unidad': '$unidad',
+      'unidad': tipoDocumento == '3' ? unidad : '$unidad',
     };
     final ffApiRequestBody = jsonEncode(tipoDocumento == '4' ? {
       'DocCode': docCode,
@@ -345,7 +348,7 @@ class GuardarArticuloCall {
       apiUrl: '$baseUrl/DocumentoEntrada/GuardarArticulo',
       callType: ApiCallType.POST,
       headers: {
-        'Content-Type': tipoDocumento == '4'
+        'Content-Type': (tipoDocumento == '4' || tipoDocumento == '3')
             ? 'application/json'
             : 'application/json-patch+json',
       },
@@ -394,7 +397,7 @@ class DocumentoNuevoCall {
   "Comentarios": "${escapeStringForJson(comentarios)}",
   "Pedimento": "${escapeStringForJson(pedimento)}"
 }''';
-    return ApiManager.instance.makeApiCall(
+    final response = await ApiManager.instance.makeApiCall(
       callName: 'DocumentoNuevo',
       apiUrl: '$baseUrl/DocumentoEntrada/DocumentoNuevo',
       callType: ApiCallType.POST,
@@ -414,6 +417,8 @@ class DocumentoNuevoCall {
       isStreamingApi: false,
       alwaysAllowBody: false,
     );
+    if (!response.hasFailure) FFAppState().actualizarDocumentosAbiertos();
+    return response;
   }
 }
 
@@ -604,6 +609,21 @@ class DocumentoEntradaCall {
           .toList();
 }
 
+class EliminarDocumentoAbiertoCall {
+  Future<ApiCallResponse> call({required String code, required String usuario}) async {
+    final response = await ApiManager.instance.makeApiCall(
+      callName: 'EliminarDocumentoAbierto',
+      apiUrl: WSInventariosGroup.getBaseUrl() + '/DocumentoEntrada/DocumentosAbiertos/' + Uri.encodeComponent(code),
+      callType: ApiCallType.DELETE,
+      headers: {}, params: {'usuario': usuario},
+      returnBody: true, decodeUtf8: true, cache: false,
+      alwaysAllowBody: false,
+    );
+    if (!response.hasFailure) FFAppState().actualizarDocumentosAbiertos();
+    return response;
+  }
+}
+
 class DocumentosAbiertosCall {
   Future<ApiCallResponse> call({
     int? tipo,
@@ -611,7 +631,7 @@ class DocumentosAbiertosCall {
   }) async {
     final baseUrl = WSInventariosGroup.getBaseUrl();
 
-    return ApiManager.instance.makeApiCall(
+    final response = await ApiManager.instance.makeApiCall(
       callName: 'DocumentosAbiertos',
       apiUrl: '$baseUrl/DocumentoEntrada/DocumentosAbiertos/$tipo/$usuario',
       callType: ApiCallType.GET,
@@ -626,6 +646,15 @@ class DocumentosAbiertosCall {
       isStreamingApi: false,
       alwaysAllowBody: false,
     );
+    if (!response.hasFailure && response.jsonBody is List && usuario == FFAppState().idUsuario) {
+      for (final row in response.jsonBody as List) {
+        if (row is! Map) continue;
+        FFAppState().guardarSocioDocumento(
+          row['code']?.toString() ?? '', row['nombreSocio']?.toString() ?? '',
+          row['socio']?.toString() ?? '', tipo ?? 0);
+      }
+    }
+    return response;
   }
 }
 
@@ -657,12 +686,16 @@ class LeerCodigoBarrasCall {
   Future<ApiCallResponse> call({
     String? codigoBarras = '',
     String? almacen = '',
+    String? docCode,
+    String? ubicacionO,
   }) async {
     final baseUrl = WSInventariosGroup.getBaseUrl();
 
     final requestPayload = {
       'codigoBarras': codigoBarras,
       'almacen': almacen,
+      if (docCode != null) 'DocCode': docCode,
+      if (ubicacionO != null) 'UbicacionO': ubicacionO,
     };
     final ffApiRequestBody = jsonEncode(requestPayload);
     if (kDebugMode) {
@@ -694,7 +727,7 @@ class EliminarArticuloCall {
   Future<ApiCallResponse> call({
     String? docCode = '',
     String? codigoArticulo = '',
-    int? linea,
+    required int linea,
   }) async {
     final baseUrl = WSInventariosGroup.getBaseUrl();
 
@@ -1802,4 +1835,28 @@ class ConteosCall {
         headers: {'Content-Type': 'application/json'},
         params: {}, returnBody: true, cache: false,
       );
+}
+
+class TransferenciaDirectaCall {
+  Future<ApiCallResponse> call({required String usuario, required String fecha,
+      required String almacenO, required String almacenD, required String comentarios}) async {
+    final response = await
+    ApiManager.instance.makeApiCall(
+      callName: 'TransferenciaDirecta',
+      apiUrl: '${WSInventariosGroup.getBaseUrl()}/DocumentoEntrada/TransferenciaDirecta',
+      callType: ApiCallType.POST,
+      headers: {'Content-Type': 'application/json'}, params: {},
+      body: jsonEncode({'usuario': usuario, 'fecha': fecha, 'almacenO': almacenO,
+        'almacenD': almacenD, 'comentarios': comentarios}),
+      bodyType: BodyType.JSON, returnBody: true, cache: false);
+    if (!response.hasFailure) FFAppState().actualizarDocumentosAbiertos();
+    return response;
+  }
+}
+class ProcesarTransferenciaCall {
+  Future<ApiCallResponse> call(String docCode) => ApiManager.instance.makeApiCall(
+    callName: 'ProcesarTransferencia',
+    apiUrl: '${WSInventariosGroup.getBaseUrl()}/DocumentoEntrada/Procesar/$docCode',
+    callType: ApiCallType.POST, headers: {'Content-Type': 'application/json'},
+    params: {}, returnBody: true, cache: false);
 }

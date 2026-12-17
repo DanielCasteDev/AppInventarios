@@ -1,3 +1,6 @@
+import '/custom_code/quantity_display.dart';
+import '/custom_code/document_partner_header.dart';
+import '/custom_code/article_description.dart';
 import '/backend/api_requests/api_load_state.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/conteos/conteo_data.dart';
@@ -16,10 +19,13 @@ class ArticulosCapturadosWidget extends StatefulWidget {
     super.key,
     required this.docEntry,
     required this.docInterno,
+    this.docNum,
   });
 
   final int? docEntry;
   final String? docInterno;
+  // SAP folio for display only; API identifiers remain docEntry/docInterno.
+  final String? docNum;
 
   static String routeName = 'ArticulosCapturados';
   static String routePath = '/articulosCapturados';
@@ -63,7 +69,8 @@ class _ArticulosCapturadosWidgetState extends State<ArticulosCapturadosWidget> {
         final loadState = apiLoadState(snapshot, onRetry: () => setState(() {}), fullScreen: true);
         if (loadState != null) return loadState;
         if (snapshot.hasError) {
-          return Scaffold(appBar: AppBar(title: const Text('Artículos capturados')),
+          return Scaffold(appBar: AppBar(
+title: const Text('Artículos capturados')),
             body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(conteoErrorText(snapshot.error!)),
               TextButton(onPressed: () => setState(() {}), child: const Text('Reintentar')),
@@ -104,6 +111,7 @@ class _ArticulosCapturadosWidgetState extends State<ArticulosCapturadosWidget> {
           child: Scaffold(
             key: scaffoldKey,
             appBar: AppBar(
+
               backgroundColor: FlutterFlowTheme.of(context).primary,
               automaticallyImplyLeading: false,
               leading: FlutterFlowIconButton(
@@ -120,6 +128,7 @@ class _ArticulosCapturadosWidgetState extends State<ArticulosCapturadosWidget> {
                   context.pushNamed(
                     CapturaEntradaWidget.routeName,
                     queryParameters: {
+                                      'docNum': serializeParam(widget.docNum, ParamType.String),
                       'docEntry': serializeParam(
                         widget.docEntry,
                         ParamType.int,
@@ -233,6 +242,7 @@ class _ArticulosCapturadosWidgetState extends State<ArticulosCapturadosWidget> {
                                         ],
                                       ),
                                     ),
+                                    DocumentPartnerHeader(docInterno: widget.docInterno),
                                     Row(
                                       mainAxisSize: MainAxisSize.max,
                                       children: [
@@ -262,8 +272,8 @@ class _ArticulosCapturadosWidgetState extends State<ArticulosCapturadosWidget> {
                                         ),
                                         Text(
                                           valueOrDefault<String>(
-                                            widget.docEntry?.toString(),
-                                            '0',
+                                            widget.docNum,
+                                            'Sin folio SAP',
                                           ),
                                           style: FlutterFlowTheme.of(context)
                                               .bodyMedium
@@ -541,6 +551,7 @@ class _ArticulosCapturadosWidgetState extends State<ArticulosCapturadosWidget> {
                                                                       .w600,
                                                             ),
                                                       ),
+ ArticleDescription(articuloPendienteItem),
                                                     ],
                                                   ),
                                                 ),
@@ -550,10 +561,7 @@ class _ArticulosCapturadosWidgetState extends State<ArticulosCapturadosWidget> {
                                                       MainAxisSize.min,
                                                   children: [
                                                     Text(
-                                                      getJsonField(
-                                                        articuloPendienteItem,
-                                                        r'''$.cantidad''',
-                                                      ).toString(),
+                                                      quantityDisplay(getJsonField(articuloPendienteItem, r'$.cantidad')),
                                                       style: FlutterFlowTheme
                                                               .of(context)
                                                           .bodyMedium

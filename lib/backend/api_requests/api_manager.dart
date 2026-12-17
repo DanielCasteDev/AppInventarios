@@ -197,17 +197,38 @@ class ApiCallResponse {
       message = 'El servidor devolvió una respuesta no válida. Revisa la dirección de la API; puede estar mostrando una página de error.';
     } else {
       message = 'No se pudo completar la operación. Revisa los datos e intenta de nuevo.';
-      if (jsonBody is Map) {
-        final fields = (jsonBody as Map).map(
-            (key, value) => MapEntry(key.toString().toLowerCase(), value));
-        for (final key in ['descripcion', 'mensaje', 'message']) {
-          final value = fields[key];
-          if (value is String && value.trim().isNotEmpty && value.length <= 400 &&
-              !RegExp(r'<[^>]+>|Exception|StackTrace| at .*\(', caseSensitive: false).hasMatch(value)) {
-            message = value.trim();
-            break;
-          }
+    }
+    if (exception == null && jsonBody is Map) {
+      final fields = (jsonBody as Map).map(
+          (key, value) => MapEntry(key.toString().toLowerCase(), value));
+      for (final key in ['descripcion', 'mensaje', 'message', 'title']) {
+        final value = fields[key];
+        if (value is String && value.trim().isNotEmpty && value.length <= 400 &&
+            !RegExp(r'<[^>]+>|Exception|StackTrace| at .*\(', caseSensitive: false).hasMatch(value)) {
+          message = value.trim();
+          break;
         }
+      }
+    }
+    if (exception == null && jsonBody is Map &&
+        (jsonBody['descripcion'] == null || jsonBody['descripcion'].toString().trim().isEmpty)) {
+      final errors = jsonBody['errors'];
+      if (errors is Map) {
+        final details = errors.values.expand((value) => value is List ? value : [value])
+            .whereType<String>().where((value) => value.trim().isNotEmpty).join('\n');
+        if (details.isNotEmpty) message += '\n' + details;
+      }
+    }
+    // Some endpoints return a business rejection as plain text, not JSON.
+    if (exception == null && statusCode >= 400 && statusCode < 500 &&
+        (jsonBody == null || jsonBody is String)) {
+      final value = jsonBody is String
+          ? (jsonBody as String).trim()
+          : response == null ? '' : utf8.decode(response!.bodyBytes, allowMalformed: true).trim();
+      if (value.isNotEmpty && value.length <= 400 &&
+          !RegExp(r'<[^>]+>|Exception|StackTrace| at .*\(|^[\{\[]',
+              caseSensitive: false).hasMatch(value)) {
+        message = value;
       }
     }
     final method = requestOptions?.callType;

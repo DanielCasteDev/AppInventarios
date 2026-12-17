@@ -3,8 +3,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ServerConfig {
-  static const defaultUrl =
-      'https://direfully-unreasonable-tomika.ngrok-free.dev/api';
+  static const defaultUrl = 'http://52.2.155.100:8085/api';
   static const preferenceKey = 'api_server_url';
   static String _baseUrl = defaultUrl;
   static String get baseUrl => _baseUrl;

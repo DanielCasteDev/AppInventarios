@@ -41,7 +41,28 @@ class FFAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _documentosAbiertosVersion = 0;
+  int get documentosAbiertosVersion => _documentosAbiertosVersion;
+
+  void actualizarDocumentosAbiertos() {
+    _documentosAbiertosVersion++;
+    notifyListeners();
+  }
+
   late SharedPreferences prefs;
+
+  final Map<String, String> _sociosDocumento = {};
+
+  String _socioKey(String code) => '$baseDsap:$idUsuario:$code';
+
+  void guardarSocioDocumento(String code, String nombre, String socio, int tipo) {
+    final texto = nombre.trim().isEmpty ? socio.trim() : nombre.trim();
+    if (code.isEmpty || (tipo != 1 && tipo != 2)) return;
+    _sociosDocumento[_socioKey(code)] = texto.isEmpty
+        ? '' : '${tipo == 2 ? 'Cliente' : 'Proveedor'}: $texto';
+  }
+
+  String socioDocumento(String? code) => _sociosDocumento[_socioKey(code ?? '')] ?? '';
 
   String _nombreEmpleado = '';
   String get nombreEmpleado => _nombreEmpleado;

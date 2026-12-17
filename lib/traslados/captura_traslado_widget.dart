@@ -1,3 +1,7 @@
+import '/custom_code/article_description.dart';
+import 'procesar_transferencia_button.dart';
+import '/conteos/conteo_data.dart';
+import 'transferencia_data.dart';
 import '/custom_code/barcode_quantity.dart';
 import 'traslado_design.dart';
 import '/backend/api_requests/api_calls.dart';
@@ -40,6 +44,9 @@ class CapturaTrasladoWidget extends StatefulWidget {
     required this.docNum,
     this.articulo,
     this.soloCapturados = false,
+    this.transferenciaDirecta = false,
+    this.almacenO = '',
+    this.almacenD = '',
   });
 
   final String? docCode;
@@ -47,6 +54,9 @@ class CapturaTrasladoWidget extends StatefulWidget {
   final String? docNum;
   final TrasladoArticulo? articulo;
   final bool soloCapturados;
+  final bool transferenciaDirecta;
+  final String almacenO;
+  final String almacenD;
 
   static String routeName = 'CapturaTraslado';
   static String routePath = '/capturaTraslado';
@@ -59,6 +69,9 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
   late CapturaTrasladoModel _model;
   final scaffoldKey = GlobalKey<ScaffoldState>();
 
+  bool _requiereLote = false;
+  String? _codigoVerificado;
+
   Key _pendientesKey = UniqueKey();
   Key _capturadosKey = UniqueKey();
 
@@ -69,6 +82,10 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => CapturaTrasladoModel());
+    if (widget.transferenciaDirecta) {
+      _model.selectedAlmacenO = widget.almacenO;
+      _model.selectedAlmacenD = widget.almacenD;
+    }
     final articulo = widget.articulo;
     if (articulo != null) {
       _model.selectedLineNum = articulo.lineNum;
@@ -131,8 +148,10 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
       _model.selectedLineNum = null;
       _model.selectedItemCode = null;
       _model.selectedItemName = null;
-      _model.selectedAlmacenO = null;
-      _model.selectedAlmacenD = null;
+      _model.selectedAlmacenO =
+          widget.transferenciaDirecta ? widget.almacenO : null;
+      _model.selectedAlmacenD =
+          widget.transferenciaDirecta ? widget.almacenD : null;
       _model.selectedPendiente = null;
       _model.codigoBarrasController?.clear();
       _model.cantidadController?.clear();
@@ -140,6 +159,11 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
       _model.ubicacionOController?.clear();
       _model.ubicacionDController?.clear();
     });
+  }
+
+  void _invalidarLoteOrigen() {
+    _codigoVerificado = '';
+    _model.loteController?.clear();
   }
 
   Future<void> _escanearOLeerCodigo({String? codigoManual}) async {
@@ -153,6 +177,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
 
     if (barcode.isEmpty) return;
 
+    if (widget.transferenciaDirecta) _model.selectedItemCode = null;
     _model.codigoBarrasController?.text = barcode;
     safeSetState(() {
       _model.isLoadingReader = true;
@@ -160,7 +185,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
 
     try {
       List pendientes = [];
-      if (_model.selectedLineNum == null) {
+      if (!widget.transferenciaDirecta && _model.selectedLineNum == null) {
         final pendientesResponse =
             await WSInventariosGroup.articulosPendientesCall.call(
           docCode: widget.docCode,
@@ -168,7 +193,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         if (!pendientesResponse.succeeded) {
           throw Exception('No se pudieron consultar las líneas pendientes.');
         }
-        final body = pendientesResponse.jsonBody;
+        final body = transferenciaJson(pendientesResponse.jsonBody);
         if (body is List) {
           pendientes = body;
         } else if (body is Map && body['valores'] is List) {
@@ -176,32 +201,34 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         }
       }
 
-      final almacenes = _model.selectedLineNum != null
-          ? <String>[_model.selectedAlmacenO ?? '']
-          : pendientes
-              .map((item) => (getJsonField(item, r'''$.almacenO''') ??
-                      getJsonField(item, r'''$.AlmacenO''') ??
-                      getJsonField(item, r'''$.almacen''') ??
-                      '')
-                  .toString())
-              .toSet()
-              .toList();
+      final almacenes =
+          widget.transferenciaDirecta || _model.selectedLineNum != null
+              ? <String>[_model.selectedAlmacenO ?? '']
+              : pendientes
+                  .map((item) => (getJsonField(item, r'''$.almacenO''') ??
+                          getJsonField(item, r'''$.AlmacenO''') ??
+                          getJsonField(item, r'''$.almacen''') ??
+                          '')
+                      .toString())
+                  .toSet()
+                  .toList();
       ApiCallResponse? response;
       String itemCodeLeido = '';
       for (final almacenOrigen in almacenes) {
         final lectura = await WSInventariosGroup.leerCodigoBarrasCall.call(
           codigoBarras: barcode,
           almacen: almacenOrigen,
+          ubicacionO: _model.ubicacionOController?.text.trim(),
         );
         response = lectura;
-        if (lectura.succeeded &&
-            WSInventariosGroup.loginCall.respuestaError(lectura.jsonBody) !=
-                true) {
-          final valores = getJsonField(lectura.jsonBody, r'''$.valores''');
+        if (!lectura.hasFailure) {
+          final valores = getJsonField(
+              transferenciaJson(lectura.jsonBody), r'''$.valores''');
           final codigo =
               getJsonField(valores, r'''$.itemCode''')?.toString() ?? '';
           if (codigo.isNotEmpty &&
-              (_model.selectedLineNum != null ||
+              (widget.transferenciaDirecta ||
+                  _model.selectedLineNum != null ||
                   pendientes.any((item) =>
                       (getJsonField(item, r'''$.itemCode''') ??
                               getJsonField(item, r'''$.ItemCode''') ??
@@ -219,10 +246,9 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         throw Exception('No hay líneas pendientes para capturar.');
       }
 
-      if (response.succeeded &&
-          (WSInventariosGroup.loginCall.respuestaError(response.jsonBody) !=
-              true)) {
-        final valores = getJsonField(response.jsonBody, r'''$.valores''');
+      if (!response.hasFailure) {
+        final valores = getJsonField(
+            transferenciaJson(response.jsonBody), r'''$.valores''');
         itemCodeLeido =
             getJsonField(valores, r'''$.itemCode''')?.toString() ?? '';
         final itemNameLeido =
@@ -232,7 +258,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
 
         if (!mounted) return;
 
-        if (_model.selectedLineNum == null) {
+        if (!widget.transferenciaDirecta && _model.selectedLineNum == null) {
           final coincidencias = pendientes
               .where((item) =>
                   (getJsonField(item, r'''$.itemCode''') ??
@@ -278,6 +304,22 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
           });
         }
 
+        if (widget.transferenciaDirecta) {
+          if (itemCodeLeido.isEmpty) {
+            throw StateError('El lector no devolvió un artículo.');
+          }
+          if (transferenciaFlag(conteoValue(
+              valores, ['ManSerNum', 'ManejaSeries', 'GestionaSeries']))) {
+            throw StateError(
+                'Los artículos con números de serie no están soportados.');
+          }
+          _requiereLote = transferenciaFlag(conteoValue(
+              valores, ['ManBtchNum', 'ManejaLotes', 'GestionaLotes']));
+          _codigoVerificado = barcode;
+          _model.selectedItemCode = itemCodeLeido;
+          _model.selectedItemName = itemNameLeido;
+          _model.loteController?.text = loteSugerido;
+        }
         // Validar que el artículo corresponda a la línea seleccionada
         if (itemCodeLeido.toUpperCase() !=
             _model.selectedItemCode!.toUpperCase()) {
@@ -307,9 +349,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         }
         // Llenar datos sugeridos
         safeSetState(() {
-          if (loteSugerido.isNotEmpty) {
-            _model.loteController?.text = loteSugerido;
-          }
+          _model.loteController?.text = loteSugerido;
         });
 
         if (!mounted) return;
@@ -327,9 +367,10 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
       } else {
         if (!mounted) return;
 
-        final desc =
-            getJsonField(response.jsonBody, r'''$.descripcion''')?.toString() ??
-                'No se encontró información para el código de barras.';
+        final desc = getJsonField(
+                    transferenciaJson(response.jsonBody), r'''$.descripcion''')
+                ?.toString() ??
+            'No se encontró información para el código de barras.';
         await showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
@@ -363,7 +404,8 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
   Future<void> _guardarCaptura() async {
     if (_model.isSaving || _model.isLoadingReader) return;
 
-    if (_model.selectedLineNum == null || _model.selectedItemCode == null) {
+    if ((!widget.transferenciaDirecta && _model.selectedLineNum == null) ||
+        _model.selectedItemCode == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Selecciona una línea pendiente.'),
@@ -399,6 +441,23 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
     final ubicacionO = _model.ubicacionOController?.text.trim() ?? '';
     final ubicacionD = _model.ubicacionDController?.text.trim() ?? '';
 
+    if (widget.transferenciaDirecta &&
+        (_codigoVerificado != barcode || (_requiereLote && lote.isEmpty))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Verifica el código y captura el lote requerido antes de guardar.')));
+      return;
+    }
+    if (widget.transferenciaDirecta &&
+        widget.almacenO == widget.almacenD &&
+        (ubicacionO.isEmpty ||
+            ubicacionD.isEmpty ||
+            ubicacionO == ubicacionD)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content:
+              Text('Selecciona ubicaciones distintas de origen y destino.')));
+      return;
+    }
     safeSetState(() {
       _model.isSaving = true;
     });
@@ -410,21 +469,25 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         codigoArticulo: _model.selectedItemCode,
         nombre: _model.selectedItemName ?? '',
         codigoBarras: barcode,
-        linea: _model.selectedLineNum.toString(), // Conservar '0' como válido
+        linea: widget.transferenciaDirecta
+            ? null
+            : _model.selectedLineNum.toString(), // Conservar '0' como válido
         cantidad: cantidadNum,
         unidad: 0, // Inventario por defecto
         lote: lote,
         almacenO: _model.selectedAlmacenO ?? '',
         almacenD: _model.selectedAlmacenD ?? '',
-        ubicacionO: ubicacionO,
-        ubicacionD: ubicacionD,
+        ubicacionO: widget.transferenciaDirecta && ubicacionO.isEmpty
+            ? null
+            : ubicacionO,
+        ubicacionD: widget.transferenciaDirecta && ubicacionD.isEmpty
+            ? null
+            : ubicacionD,
         usuario: FFAppState().idUsuario,
         fecha: DateFormat('yyyy-MM-dd').format(DateTime.now()),
       );
 
-      final success = response.succeeded &&
-          (WSInventariosGroup.loginCall.respuestaError(response.jsonBody) !=
-              true);
+      final success = !response.hasFailure;
 
       if (!mounted) return;
 
@@ -445,10 +508,11 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
           _refrescarListas();
         }
       } else {
-        final desc =
-            getJsonField(response.jsonBody, r'''$.descripcion''')?.toString() ??
-                response.response?.body ??
-                'Error al guardar la captura.';
+        final desc = getJsonField(
+                    transferenciaJson(response.jsonBody), r'''$.descripcion''')
+                ?.toString() ??
+            response.response?.body ??
+            'Error al guardar la captura.';
         await showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
@@ -481,16 +545,22 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
     }
   }
 
-  Future<void> _eliminarCapturasArticulo(String itemCode) async {
+  Future<void> _eliminarCapturasArticulo(String itemCode, int? linea) async {
+    if (_model.isDeleting || _model.isSaving) return;
+    if (linea == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('El producto no tiene línea. Actualiza la lista antes de eliminarlo.'),
+      ));
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Eliminar capturas del artículo'),
         content: Text(
           'ADVERTENCIA:\n\n'
-          'Esta acción eliminará TODAS las capturas registradas para el artículo '
-          '"$itemCode" dentro de este documento (incluyendo capturas en otras líneas, '
-          'lotes o ubicaciones distintas).\n\n'
+          'Esta acción eliminará las capturas del artículo '
+          '"$itemCode" en la línea $linea de este documento.\n\n'
           '¿Estás seguro de que deseas eliminarlas?',
         ),
         actions: [
@@ -504,7 +574,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
               backgroundColor: FlutterFlowTheme.of(context).error,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Eliminar todas'),
+            child: const Text('Eliminar'),
           ),
         ],
       ),
@@ -520,11 +590,10 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
       final response = await WSInventariosGroup.eliminarArticuloCall.call(
         docCode: widget.docCode,
         codigoArticulo: itemCode,
+        linea: linea,
       );
 
-      final success = response.succeeded &&
-          (WSInventariosGroup.loginCall.respuestaError(response.jsonBody) !=
-              true);
+      final success = !response.hasFailure;
 
       if (!mounted) return;
 
@@ -540,9 +609,10 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         );
         _refrescarListas();
       } else {
-        final desc =
-            getJsonField(response.jsonBody, r'''$.descripcion''')?.toString() ??
-                'Error al eliminar capturas.';
+        final desc = getJsonField(
+                    transferenciaJson(response.jsonBody), r'''$.descripcion''')
+                ?.toString() ??
+            'Error al eliminar capturas.';
         await showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
@@ -563,183 +633,6 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
           _model.isDeleting = false;
         });
       }
-    }
-  }
-
-  Future<void> _generarTransferencia() async {
-    if (_model.isProcessing || _model.isSaving) return;
-
-    // Captured items have their own route; validate against the server even
-    // when that screen has never been opened in this session.
-    _model.isProcessing = true;
-    safeSetState(() {});
-    List capturas;
-    try {
-      final response = await WSInventariosGroup.obtenerArticulosCapturadosCall
-          .call(docCode: widget.docCode);
-      if (!mounted) return;
-      if (!response.succeeded) {
-        throw StateError('No se pudieron consultar las capturas.');
-      }
-      final body = response.jsonBody;
-      capturas = body is List
-          ? body
-          : (body is Map && body['valores'] is List
-              ? body['valores'] as List
-              : []);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'No se pudieron consultar las capturas. Intenta nuevamente.'),
-        ));
-      }
-      return;
-    } finally {
-      if (mounted) safeSetState(() => _model.isProcessing = false);
-    }
-    if (capturas.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-              'No hay capturas registradas para procesar la transferencia.'),
-          backgroundColor: FlutterFlowTheme.of(context).error,
-        ),
-      );
-      return;
-    }
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Generar Transferencia en SAP'),
-        content: Text(
-          '¿Deseas procesar las capturas realizadas para la solicitud #${widget.docNum}?\n\n'
-          'Se creará el documento de Transferencia de Stock en SAP con las líneas capturadas. '
-          'Se admiten transferencias parciales.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: FlutterFlowTheme.of(context).primary,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Confirmar y Procesar'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    safeSetState(() {
-      _model.isProcessing = true;
-    });
-
-    try {
-      final response = await WSInventariosGroup.procesarDocumentoCall.call(
-        docCode: widget.docCode,
-      );
-
-      final success = response.succeeded &&
-          (WSInventariosGroup.procesarDocumentoCall
-                  .respuestaSuccess(response.jsonBody) ==
-              true);
-
-      if (!mounted) return;
-
-      if (success) {
-        final sapDocNum = WSInventariosGroup.procesarDocumentoCall
-            .sapDocNum(response.jsonBody);
-        final sapDocEntry = WSInventariosGroup.procesarDocumentoCall
-            .sapDocEntry(response.jsonBody);
-
-        await showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            title: Row(
-              children: [
-                Icon(Icons.check_circle,
-                    color: FlutterFlowTheme.of(context).success),
-                const SizedBox(width: 8.0),
-                const Text('Transferencia creada'),
-              ],
-            ),
-            content: Text(
-              'La transferencia se generó exitosamente en SAP.\n\n'
-              'Folio SAP (DocNum): ${sapDocNum ?? "-"}\n'
-              'Identificador SAP (DocEntry): ${sapDocEntry ?? "-"}\n\n'
-              'La captura actual ha sido cerrada.',
-            ),
-            actions: [
-              ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  if (context.mounted) {
-                    context.pushNamed(PrincipalWidget.routeName);
-                  }
-                },
-                child: const Text('Finalizar'),
-              ),
-            ],
-          ),
-        );
-      } else {
-        if (!mounted) return;
-
-        final desc = WSInventariosGroup.procesarDocumentoCall
-                .descripcion(response.jsonBody) ??
-            getJsonField(response.jsonBody, r'''$.descripcion''')?.toString() ??
-            response.response?.body ??
-            'Error al procesar la transferencia en SAP.';
-
-        await showDialog(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Error al procesar'),
-            content: Text(
-              '$desc\n\n'
-              'La captura se ha conservado para que puedas corregir los datos o reintentar.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Aceptar'),
-              ),
-            ],
-          ),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-
-      await showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Error de comunicación'),
-          content: Text(
-            'Ocurrió un problema de conexión al procesar: $e\n\n'
-            'El estado en SAP es desconocido. Por favor revisa las capturas abiertas '
-            'o verifica en SAP antes de intentar crear otra captura.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Aceptar'),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      safeSetState(() {
-        _model.isProcessing = false;
-      });
     }
   }
 
@@ -778,7 +671,9 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
           ),
           title: Text(
             widget.articulo == null && !widget.soloCapturados
-                ? 'Artículos pendientes'
+                ? (widget.transferenciaDirecta
+                    ? 'Transferencia directa'
+                    : 'Artículos pendientes')
                 : 'It One - Inventarios Móviles',
             style: FlutterFlowTheme.of(context).titleMedium.override(
                   font: GoogleFonts.readexPro(fontWeight: FontWeight.w600),
@@ -799,45 +694,86 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
           elevation: 1.0,
         ),
         body: SafeArea(
-            child: ListView(children: [
-          _buildResumenTraslado(),
-          if (widget.articulo != null) ...[
-            _buildFormularioCaptura(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(25, 15, 25, 15),
-              child: Row(children: [
-                Expanded(
-                    child: trasladoCaptureButton(
-                        context,
-                        _model.isSaving ? 'Guardando...' : 'Capturar',
-                        _model.isSaving || _model.isLoadingReader
-                            ? null
-                            : _guardarCaptura,
-                        color: FlutterFlowTheme.of(context).accent1,
-                        bold: true)),
-                const SizedBox(width: 15),
-                Expanded(
-                    child: trasladoCaptureButton(
-                        context,
-                        'Volver',
-                        _model.isSaving
-                            ? null
-                            : () => Navigator.of(context).pop(),
-                        bold: true)),
-              ]),
-            ),
-          ] else if (widget.soloCapturados) ...[
-            _buildArticulosPanel(capturados: true),
-          ] else ...[
-            _buildArticulosPanel(capturados: false),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 15, 20, 0),
-              child: trasladoCaptureButton(
-                  context, 'Artículos Capturados', _abrirArticulosCapturados),
-            ),
-            _buildBotonGenerarTransferencia(),
-          ],
-        ])),
+            child: Center(
+                child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: ListView(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        children: [
+                          _buildResumenTraslado(),
+                          if (widget.articulo != null ||
+                              (widget.transferenciaDirecta &&
+                                  !widget.soloCapturados)) ...[
+                            _buildFormularioCaptura(),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(25, 15, 25, 15),
+                              child: Row(children: [
+                                Expanded(
+                                    child: trasladoCaptureButton(
+                                        context,
+                                        _model.isSaving
+                                            ? 'Guardando...'
+                                            : 'Capturar',
+                                        _model.isSaving ||
+                                                _model.isLoadingReader
+                                            ? null
+                                            : _guardarCaptura,
+                                        color: FlutterFlowTheme.of(context)
+                                            .accent1,
+                                        bold: true)),
+                                if (!widget.transferenciaDirecta)
+                                  const SizedBox(width: 15),
+                                if (!widget.transferenciaDirecta)
+                                  Expanded(
+                                      child: trasladoCaptureButton(
+                                          context,
+                                          'Volver',
+                                          _model.isSaving
+                                              ? null
+                                              : () =>
+                                                  Navigator.of(context).pop(),
+                                          bold: true)),
+                              ]),
+                            ),
+                            if (widget.transferenciaDirecta) ...[
+                              _buildArticulosPanel(capturados: true),
+                            ],
+                          ] else if (widget.soloCapturados) ...[
+                            _buildArticulosPanel(capturados: true),
+                          ] else ...[
+                            _buildArticulosPanel(capturados: false),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 15, 20, 0),
+                              child: trasladoCaptureButton(
+                                  context,
+                                  'Artículos Capturados',
+                                  _abrirArticulosCapturados),
+                            ),
+                          ],
+                          if (widget.articulo == null && !widget.soloCapturados)
+                            Padding(
+                                padding: const EdgeInsets.all(15),
+                                child: ProcesarTransferenciaButton(
+                                    docCode: widget.docCode ?? '',
+                                    fullWidth: true,
+                                    enabled: !_model.isSaving &&
+                                        !_model.isLoadingReader &&
+                                        !_model.isDeleting,
+                                    onProcessed: () async {
+                                      _limpiarFormularioCaptura();
+                                      if (!widget.transferenciaDirecta) {
+                                        await WSInventariosGroup
+                                            .solicitudesTrasladoCall
+                                            .call(
+                                                usuario:
+                                                    FFAppState().idUsuario);
+                                      }
+                                      if (mounted)
+                                        context
+                                            .goNamed(PrincipalWidget.routeName);
+                                    })),
+                        ])))),
       ),
     );
   }
@@ -850,6 +786,9 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         docEntry: widget.docEntry,
         docNum: widget.docNum,
         soloCapturados: true,
+        transferenciaDirecta: widget.transferenciaDirecta,
+        almacenO: widget.almacenO,
+        almacenD: widget.almacenD,
       ),
     ));
     if (mounted) _refrescarListas();
@@ -864,9 +803,14 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         : (_pendientesFuture ??= WSInventariosGroup.articulosPendientesCall
             .call(docCode: widget.docCode));
     return Container(
-      height: capturados ? 440 : 373,
+      height:
+          capturados && widget.transferenciaDirecta && !widget.soloCapturados
+              ? null
+              : capturados
+                  ? 440
+                  : 373,
       margin: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: theme.secondaryBackground,
         borderRadius: BorderRadius.circular(16),
@@ -890,7 +834,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
               FutureBuilder<ApiCallResponse>(
                   future: future,
                   builder: (context, snapshot) {
-                    final body = snapshot.data?.jsonBody;
+                    final body = transferenciaJson(snapshot.data?.jsonBody);
                     final items = body is List
                         ? body
                         : (body is Map ? body['valores'] : null);
@@ -899,83 +843,51 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
                             .copyWith(color: theme.secondaryText));
                   }),
             ])),
-        Expanded(
-            child:
-                capturados ? _buildListaCapturados() : _buildListaPendientes()),
+        if (capturados && widget.transferenciaDirecta && !widget.soloCapturados)
+          _buildListaCapturados()
+        else
+          Expanded(
+              child: capturados
+                  ? _buildListaCapturados()
+                  : _buildListaPendientes()),
       ]),
     );
   }
 
   Widget _buildResumenTraslado() {
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(15.0, 15.0, 15.0, 0.0),
-      child: Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: FlutterFlowTheme.of(context).secondaryBackground,
-          borderRadius: BorderRadius.circular(16.0),
-          border: Border.all(color: FlutterFlowTheme.of(context).alternate),
-          boxShadow: const [
-            BoxShadow(
-              blurRadius: 6.0,
-              color: Color(0x1B090F13),
-              offset: Offset(0.0, 2.0),
-            ),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Text(
-                  widget.soloCapturados
-                      ? 'Artículos Capturados'
-                      : widget.articulo == null
-                          ? 'Captura Traslado'
-                          : 'Captura de artículo',
-                  style: FlutterFlowTheme.of(context).bodyMedium.override(
-                        font: GoogleFonts.inter(fontWeight: FontWeight.bold),
-                        fontSize: 18.0,
-                        fontWeight: FontWeight.bold,
-                        decoration: TextDecoration.underline,
-                        letterSpacing: 0.0,
-                      ),
-                ),
-              ),
-              const SizedBox(height: 10.0),
-              Text.rich(
-                TextSpan(text: 'Solicitud No: ', children: [
-                  TextSpan(
-                      text: widget.docNum ?? '-',
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                ]),
-                style: FlutterFlowTheme.of(context).bodyMedium.override(
-                      font: GoogleFonts.inter(fontWeight: FontWeight.w500),
-                      fontSize: 16.0,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.0,
-                    ),
-              ),
-              const SizedBox(height: 8.0),
-              Text.rich(
-                TextSpan(text: 'Documento interno captura: ', children: [
-                  TextSpan(
-                      text: widget.docCode ?? '-',
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                ]),
-                style: FlutterFlowTheme.of(context).bodyMedium.override(
-                      font: GoogleFonts.inter(fontWeight: FontWeight.w500),
-                      fontSize: 16.0,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.0,
-                    ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final theme = FlutterFlowTheme.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+          color: theme.secondaryBackground,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: theme.alternate)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.swap_horiz_rounded, color: theme.primary, size: 26),
+        const SizedBox(width: 12),
+        Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+              widget.soloCapturados
+                  ? 'Artículos Capturados'
+                  : widget.articulo != null
+                      ? 'Captura de artículo'
+                      : widget.transferenciaDirecta
+                          ? 'Transferencia directa'
+                          : 'Desde solicitud',
+              style: theme.titleMedium.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text(
+              'Documento ' +
+                  (widget.docCode ?? '-') +
+                  (widget.transferenciaDirecta
+                      ? ''
+                      : ' · Solicitud ' + (widget.docNum ?? '-')),
+              style: theme.labelMedium),
+        ])),
+      ]),
     );
   }
 
@@ -998,6 +910,47 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
             ));
     return TrasladoPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(6, 8, 6, 12),
+            child: Text('Capturar artículo',
+                style:
+                    theme.titleMedium.copyWith(fontWeight: FontWeight.w600))),
+        Padding(
+          padding: const EdgeInsets.all(6),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final origen = _almacenCard(
+                'Almacén origen',
+                _model.selectedAlmacenO,
+                Icons.warehouse_outlined,
+                (value) {
+                  _model.selectedAlmacenO = value.trim();
+                  _invalidarLoteOrigen();
+                });
+            final destino = _almacenCard(
+                'Almacén destino',
+                _model.selectedAlmacenD,
+                Icons.move_to_inbox_outlined,
+                (value) => _model.selectedAlmacenD = value.trim());
+            if (constraints.maxWidth < 280) {
+              return Column(
+                  children: [origen, const SizedBox(height: 12), destino]);
+            }
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: origen),
+              const SizedBox(width: 12),
+              Expanded(child: destino),
+            ]);
+          }),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(6),
+          child: _almacenCard(
+                  'Ubicación origen', null, Icons.location_on_outlined, (_) => _invalidarLoteOrigen(),
+                  controller: _model.ubicacionOController,
+                  focusNode: _model.ubicacionOFocusNode,
+                  autofocus: true,
+                  hint: 'Ubicación'),
+        ),
         _captureRow(
             'Código',
             Row(children: [
@@ -1048,56 +1001,19 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
               Text('Leyendo código...', style: theme.bodyMedium),
             ]),
           ),
+        if (widget.transferenciaDirecta) ...[
+          field(
+              'Lote (si aplica)', _model.loteController, _model.loteFocusNode),
+        ],
         field('Cantidad', _model.cantidadController, _model.cantidadFocusNode,
             keyboard: TextInputType.number),
         Padding(
           padding: const EdgeInsets.all(6),
-          child: LayoutBuilder(builder: (context, constraints) {
-            final origen = _almacenCard(
-                'Almacén origen',
-                _model.selectedAlmacenO,
-                Icons.warehouse_outlined,
-                (value) => _model.selectedAlmacenO = value.trim());
-            final destino = _almacenCard(
-                'Almacén destino',
-                _model.selectedAlmacenD,
-                Icons.move_to_inbox_outlined,
-                (value) => _model.selectedAlmacenD = value.trim());
-            if (constraints.maxWidth < 280) {
-              return Column(
-                  children: [origen, const SizedBox(height: 12), destino]);
-            }
-            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: origen),
-              const SizedBox(width: 12),
-              Expanded(child: destino),
-            ]);
-          }),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _almacenCard(
-                  'Ubicación origen',
-                  null,
-                  Icons.location_on_outlined,
-                  null,
-                  controller: _model.ubicacionOController,
-                  focusNode: _model.ubicacionOFocusNode,
-                  hint: 'Ubicación'),
-              const SizedBox(height: 12),
-              _almacenCard(
-                  'Ubicación destino',
-                  null,
-                  Icons.location_on_outlined,
-                  null,
+          child: _almacenCard(
+                  'Ubicación destino', null, Icons.location_on_outlined, null,
                   controller: _model.ubicacionDController,
                   focusNode: _model.ubicacionDFocusNode,
                   hint: 'Ubicación'),
-            ],
-          ),
         ),
       ]),
     );
@@ -1140,33 +1056,27 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
       ValueChanged<String>? onChanged,
       {TextEditingController? controller,
       FocusNode? focusNode,
+      bool autofocus = false,
       String hint = 'Almacén'}) {
     final theme = FlutterFlowTheme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.primaryBackground,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.alternate),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, color: theme.primary, size: 22),
-        const SizedBox(height: 10),
-        Text(label, style: theme.labelMedium),
-        const SizedBox(height: 4),
-        TextFormField(
-            initialValue: controller == null ? (value ?? '') : null,
-            controller: controller,
-            focusNode: focusNode,
-            enabled: !_model.isLoadingReader && !_model.isSaving,
-            onChanged: onChanged,
-            textInputAction: TextInputAction.next,
-            decoration: _captureField(hint),
-            style: theme.titleMedium.copyWith(
-                color: theme.primaryText, fontWeight: FontWeight.w600)),
-      ]),
-    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label,
+          style: theme.labelMedium.copyWith(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      TextFormField(
+          initialValue: controller == null ? (value ?? '') : null,
+          controller: controller,
+          focusNode: focusNode,
+          autofocus: autofocus,
+          enabled: !_model.isLoadingReader &&
+              !_model.isSaving &&
+              !(widget.transferenciaDirecta && controller == null),
+          onChanged: onChanged,
+          textInputAction: TextInputAction.next,
+          decoration: _captureField(hint,
+              suffix: Icon(icon, size: 20, color: theme.secondaryText)),
+          style: theme.bodyMedium),
+    ]);
   }
 
   Future<void> _abrirCapturaArticulo(TrasladoArticulo articulo) async {
@@ -1223,7 +1133,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         }
 
         final response = snapshot.data!;
-        final body = response.jsonBody;
+        final body = transferenciaJson(response.jsonBody);
 
         List pendientes = [];
         if (body is List) {
@@ -1328,6 +1238,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
                             style: FlutterFlowTheme.of(context)
                                 .bodyMedium
                                 .copyWith(fontWeight: FontWeight.w600)),
+ ArticleDescription(item),
                       const SizedBox(height: 4),
                       Text('Origen: $almacenO - Destino: $almacenD',
                           style: FlutterFlowTheme.of(context).labelSmall),
@@ -1406,7 +1317,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         }
 
         final response = snapshot.data!;
-        final body = response.jsonBody;
+        final body = transferenciaJson(response.jsonBody);
 
         List capturas = [];
         if (body is Map && body.containsKey('valores')) {
@@ -1432,8 +1343,10 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
                     style: FlutterFlowTheme.of(context).titleMedium,
                   ),
                   const SizedBox(height: 4.0),
-                  const Text(
-                    'Vuelve a los pendientes para capturar un artículo.',
+                  Text(
+                    widget.transferenciaDirecta
+                        ? 'Escanea un artículo para comenzar la captura.'
+                        : 'Vuelve a los pendientes para capturar un artículo.',
                     textAlign: TextAlign.center,
                   ),
                 ],
@@ -1443,6 +1356,11 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
         }
 
         return ListView.builder(
+          shrinkWrap: widget.transferenciaDirecta && !widget.soloCapturados,
+          primary: false,
+          physics: widget.transferenciaDirecta && !widget.soloCapturados
+              ? const NeverScrollableScrollPhysics()
+              : null,
           padding: EdgeInsets.zero,
           itemCount: capturas.length,
           itemBuilder: (context, index) {
@@ -1495,6 +1413,7 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.bodyMedium
                                     .copyWith(fontWeight: FontWeight.w600)),
+ ArticleDescription(item),
                           ])),
                       const SizedBox(width: 10),
                       Column(children: [
@@ -1517,7 +1436,8 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
                                 Icon(Icons.delete, color: theme.info, size: 24),
                             onPressed: _model.isDeleting
                                 ? null
-                                : () => _eliminarCapturasArticulo(itemCode),
+                                : () => _eliminarCapturasArticulo(
+                                    itemCode, int.tryParse(lineNum)),
                           )),
                     ]),
                     const SizedBox(height: 6),
@@ -1540,18 +1460,4 @@ class _CapturaTrasladoWidgetState extends State<CapturaTrasladoWidget> {
   // ==========================================
   // BOTÓN GENERAR TRANSFERENCIA EN SAP
   // ==========================================
-  Widget _buildBotonGenerarTransferencia() {
-    return Padding(
-      padding: const EdgeInsets.all(15),
-      child: trasladoCaptureButton(
-          context,
-          _model.isProcessing
-              ? 'Procesando transferencia...'
-              : 'Generar transferencia en SAP',
-          (_model.isProcessing || _model.isSaving)
-              ? null
-              : _generarTransferencia,
-          color: FlutterFlowTheme.of(context).accent3),
-    );
-  }
 }

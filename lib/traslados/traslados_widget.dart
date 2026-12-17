@@ -1,4 +1,6 @@
+import '/conteos/conteo_data.dart';
 import 'traslado_design.dart';
+import 'seleccionar_transferencia.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/backend/api_requests/api_load_state.dart';
 import '/flutter_flow/custom_functions.dart' as functions;
@@ -29,6 +31,10 @@ class _TrasladosWidgetState extends State<TrasladosWidget>
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final _solicitudesScrollController = ScrollController();
 
+  bool? _directa;
+  bool _creandoDirecta = false;
+  final _origenDirecto = TextEditingController();
+  final _destinoDirecto = TextEditingController();
   String _filtroDocEntry = '';
   String _filtroFechaDesde = '';
   String _filtroFechaHasta = '';
@@ -83,6 +89,8 @@ class _TrasladosWidgetState extends State<TrasladosWidget>
 
   @override
   void dispose() {
+    _origenDirecto.dispose();
+    _destinoDirecto.dispose();
     _solicitudesScrollController.dispose();
     _model.dispose();
     super.dispose();
@@ -166,11 +174,20 @@ class _TrasladosWidgetState extends State<TrasladosWidget>
               size: 30.0,
             ),
             onPressed: () async {
-              context.safePop();
+              if (_creandoDirecta) return;
+              if (_directa != null) {
+                setState(() => _directa = null);
+              } else {
+                context.safePop();
+              }
             },
           ),
           title: Text(
-            'It One - Inventarios Móviles',
+            _directa == null
+                ? 'Transferencias'
+                : _directa!
+                    ? 'Transferencia directa'
+                    : 'Desde solicitud',
             style: FlutterFlowTheme.of(context).titleMedium.override(
                   font: GoogleFonts.readexPro(
                     fontWeight:
@@ -182,9 +199,150 @@ class _TrasladosWidgetState extends State<TrasladosWidget>
           ),
           elevation: 2.0,
         ),
-        body: _buildTabSolicitudes(),
+        body: SafeArea(
+            child: Center(
+                child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: _directa == null
+              ? SeleccionarTransferencia(
+                  onSelected: (directa) => setState(() => _directa = directa))
+              : _directa!
+                  ? _formularioDirecto()
+                  : _buildTabSolicitudes(),
+        ))),
       ),
     );
+  }
+
+  Widget _formularioDirecto() {
+    final theme = FlutterFlowTheme.of(context);
+    return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+        children: [
+          Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                  color: theme.secondaryBackground,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: theme.alternate)),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Ruta del movimiento',
+                        style: theme.titleMedium
+                            .copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 6),
+                    Text('Indica los códigos de los almacenes.',
+                        style: theme.labelMedium),
+                    const SizedBox(height: 20),
+                    TextField(
+                        controller: _origenDirecto,
+                        enabled: !_creandoDirecta,
+                        textInputAction: TextInputAction.next,
+                        decoration: trasladoField(context, 'Almacén origen',
+                            hint: 'Código de origen',
+                            suffix: Icon(Icons.warehouse_outlined,
+                                color: theme.secondaryText))),
+                    const SizedBox(height: 16),
+                    TextField(
+                        controller: _destinoDirecto,
+                        enabled: !_creandoDirecta,
+                        textInputAction: TextInputAction.next,
+                        decoration: trasladoField(context, 'Almacén destino',
+                            hint: 'Código de destino',
+                            suffix: Icon(Icons.move_to_inbox_outlined,
+                                color: theme.secondaryText))),
+                    const SizedBox(height: 10),
+                    Text(
+                        'Para mover entre ubicaciones, puedes usar el mismo almacén.',
+                        style: theme.labelSmall),
+                    const SizedBox(height: 24),
+                    Divider(height: 1, color: theme.alternate),
+                    const SizedBox(height: 24),
+                    Text('Datos de la transferencia',
+                        style: theme.titleMedium
+                            .copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 18),
+                    TextField(
+                        controller: _model.fechaCapturaController,
+                        readOnly: true,
+                        enabled: !_creandoDirecta,
+                        onTap: () => _seleccionarFecha(
+                            context, _model.fechaCapturaController!),
+                        decoration: trasladoField(context, 'Fecha',
+                            suffix: Icon(Icons.calendar_today_outlined,
+                                size: 20, color: theme.secondaryText))),
+                    const SizedBox(height: 16),
+                    TextField(
+                        controller: _model.comentariosController,
+                        enabled: !_creandoDirecta,
+                        minLines: 2,
+                        maxLines: 4,
+                        decoration: trasladoField(
+                            context, 'Comentarios (opcional)',
+                            hint: 'Agrega una referencia del movimiento')),
+                  ])),
+          const SizedBox(height: 16),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.info_outline, size: 18, color: theme.secondaryText),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text(
+                    'Crear la captura no mueve ni reserva inventario. El movimiento se confirma al procesar en SAP.',
+                    style: theme.labelSmall)),
+          ]),
+          const SizedBox(height: 20),
+          SizedBox(
+              height: 50,
+              child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: theme.primary,
+                      foregroundColor: theme.info,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12))),
+                  onPressed: _creandoDirecta ? null : _crearDirecta,
+                  icon: const Icon(Icons.add_rounded, size: 20),
+                  label: Text(
+                      _creandoDirecta ? 'Creando...' : 'Crear transferencia'))),
+        ]);
+  }
+
+  Future<void> _crearDirecta() async {
+    if (_creandoDirecta) return;
+    if (_origenDirecto.text.trim().isEmpty ||
+        _destinoDirecto.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ingresa ambos almacenes.')));
+      return;
+    }
+    setState(() => _creandoDirecta = true);
+    try {
+      final response = await WSInventariosGroup.transferenciaDirectaCall.call(
+          usuario: FFAppState().idUsuario,
+          fecha: _model.fechaCapturaController!.text,
+          almacenO: _origenDirecto.text.trim(),
+          almacenD: _destinoDirecto.text.trim(),
+          comentarios: _model.comentariosController!.text.trim());
+      checkConteoResponse(response, requireSuccess: true);
+      final docCode = conteoText(response.jsonBody, ['DocumentoInterno']);
+      if (docCode.isEmpty) {
+        throw StateError(
+            'La API no devolvió DocumentoInterno. Actualiza documentos abiertos antes de crear otra captura.');
+      }
+      if (!mounted) return;
+      FFAppState().update(() => FFAppState().TipoDoc = 3);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'Captura $docCode creada. Ábrela desde documentos abiertos para capturar artículos.')));
+      context.goNamed(PrincipalWidget.routeName);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(conteoErrorText(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _creandoDirecta = false);
+    }
   }
 
   // ==========================================
@@ -215,12 +373,10 @@ class _TrasladosWidgetState extends State<TrasladosWidget>
               children: [
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Text('Nuevo Traslado de Mercancía',
-                      textAlign: TextAlign.center,
-                      style: theme.bodyMedium.copyWith(
-                          fontSize: 19,
-                          fontWeight: FontWeight.bold,
-                          decoration: TextDecoration.underline)),
+                  child: Text('Buscar solicitud',
+                      textAlign: TextAlign.start,
+                      style: theme.bodyMedium
+                          .copyWith(fontSize: 18, fontWeight: FontWeight.w600)),
                 ),
                 TextFormField(
                     controller: _model.docEntryFilterController,
@@ -276,7 +432,8 @@ class _TrasladosWidgetState extends State<TrasladosWidget>
                     fechaHasta: _filtroFechaHasta,
                   ),
                   builder: (context, snapshot) {
-                    final loadState = apiLoadState(snapshot, onRetry: _recargarSolicitudes);
+                    final loadState =
+                        apiLoadState(snapshot, onRetry: _recargarSolicitudes);
                     if (loadState != null) return loadState;
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return Center(
@@ -492,7 +649,8 @@ class _TrasladosWidgetState extends State<TrasladosWidget>
         usuario: FFAppState().idUsuario,
       ),
       builder: (context, snapshot) {
-        final loadState = apiLoadState(snapshot, onRetry: () => setState(() {}));
+        final loadState =
+            apiLoadState(snapshot, onRetry: () => setState(() {}));
         if (loadState != null) return loadState;
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Center(

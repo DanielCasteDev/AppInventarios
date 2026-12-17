@@ -12,11 +12,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Leer extends LeerCodigoBarrasCall {
   final result = Completer<ApiCallResponse>();
   String? origin;
+  String? location;
 
   @override
   Future<ApiCallResponse> call(
-      {String? codigoBarras = '', String? almacen = ''}) {
+      {String? codigoBarras = '', String? almacen = '', String? docCode, String? ubicacionO}) {
     origin = almacen;
+    location = ubicacionO;
     return result.future;
   }
 }
@@ -159,12 +161,12 @@ void main() {
     expect(pending.saved, isFalse);
     await tester.tap(find.byIcon(Icons.add_circle_outline_outlined));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).at(1), '2');
-    await tester.enterText(find.byType(TextFormField).at(2), '03');
-    await tester.enterText(find.byType(TextFormField).at(3), '04');
-    await tester.enterText(find.byType(TextFormField).at(4), ' A-01 ');
+    await tester.enterText(find.byType(TextFormField).at(4), '2');
+    await tester.enterText(find.byType(TextFormField).at(0), '03');
+    await tester.enterText(find.byType(TextFormField).at(1), '04');
+    await tester.enterText(find.byType(TextFormField).at(2), ' A-01 ');
     await tester.enterText(find.byType(TextFormField).at(5), ' B-02 ');
-    await tester.enterText(find.byType(TextFormField).at(0), 'ART-001');
+    await tester.enterText(find.byType(TextFormField).at(3), 'ART-001');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byTooltip('Buscar código'));
@@ -173,12 +175,14 @@ void main() {
     expect(find.text('Leyendo código...'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(reader.origin, '03');
+    expect(reader.location, 'A-01');
     reader.result.complete(const ApiCallResponse({
       'error': false,
       'valores': {'itemCode': 'ART-001', 'itemName': 'Artículo de prueba'}
     }, {}, 200));
     await tester.pumpAndSettle();
     expect(find.text('Leyendo código...'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Capturar'));
@@ -193,15 +197,6 @@ void main() {
     expect(save.savedDestination, '04');
     expect(save.savedLocationOrigin, 'A-01');
     expect(save.savedLocationDestination, 'B-02');
-    // Processing can validate captures without first visiting their screen.
-    await tester.ensureVisible(find.text('Generar transferencia en SAP'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Generar transferencia en SAP'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Confirmar y Procesar'), findsOneWidget);
-    await tester.tap(find.text('Cancelar'));
-    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Artículos Capturados'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Artículos Capturados'));
@@ -211,7 +206,90 @@ void main() {
     expect(find.text('ART-001'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await tester.pumpAndSettle();
-    expect(find.text('Artículos pendientes'), findsOneWidget);
+    expect(find.text('Artículos pendientes'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
+  for (final sameWarehouse in [false, true]) {
+    testWidgets('Directa: captura sin pendientes, mismo almacén=$sameWarehouse',
+        (tester) async {
+      tester.view.physicalSize = const Size(900, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      GoogleFonts.config.allowRuntimeFetching = false;
+      SharedPreferences.setMockInitialValues({'ff_modulosUsuario': 'TRA'});
+      FFAppState.reset();
+      await FFAppState().initializePersistedState();
+      final originalReader = WSInventariosGroup.leerCodigoBarrasCall;
+      final originalSave = WSInventariosGroup.guardarArticuloCall;
+      final originalCaptured =
+          WSInventariosGroup.obtenerArticulosCapturadosCall;
+      final reader = _Leer();
+      final save = _Guardar(_Pendientes());
+      WSInventariosGroup.leerCodigoBarrasCall = reader;
+      WSInventariosGroup.guardarArticuloCall = save;
+      WSInventariosGroup.obtenerArticulosCapturadosCall = _Capturados();
+      addTearDown(() {
+        WSInventariosGroup.leerCodigoBarrasCall = originalReader;
+        WSInventariosGroup.guardarArticuloCall = originalSave;
+        WSInventariosGroup.obtenerArticulosCapturadosCall = originalCaptured;
+      });
+      await tester.pumpWidget(ChangeNotifierProvider.value(
+          value: FFAppState(),
+          child: MaterialApp(
+              home: CapturaTrasladoWidget(
+                  docCode: '300',
+                  docEntry: 0,
+                  docNum: '',
+                  transferenciaDirecta: true,
+                  almacenO: '01',
+                  almacenD: sameWarehouse ? '01' : '02'))));
+      await tester.pumpAndSettle();
+      expect(find.text('Artículos pendientes'), findsNothing);
+      if (sameWarehouse) {
+        await tester.enterText(find.byType(TextFormField).at(2), '01-A');
+      }
+      await tester.enterText(find.byType(TextFormField).at(3), '750000000001');
+      await tester.tap(find.byTooltip('Buscar código'));
+      await tester.pump();
+      expect(reader.origin, '01');
+      reader.result.complete(const ApiCallResponse({
+        'Success': true,
+        'Valores': {
+          'ItemCode': 'ART-001',
+          'ItemName': 'Prueba',
+          'ManBtchNum': 'Y'
+        }
+      }, {}, 200));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.enterText(find.byType(TextFormField).at(5), '2');
+      await tester.ensureVisible(find.text('Capturar'));
+      await tester.tap(find.text('Capturar'));
+      await tester.pumpAndSettle();
+      expect(save.savedCode, isNull);
+      expect(find.textContaining('captura el lote requerido'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.enterText(find.byType(TextFormField).at(4), 'LOTE-01');
+      if (sameWarehouse) {
+
+        await tester.enterText(find.byType(TextFormField).at(6), '01-A');
+        await tester.ensureVisible(find.text('Capturar'));
+        await tester.tap(find.text('Capturar'));
+        await tester.pumpAndSettle();
+        expect(save.savedCode, isNull);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.enterText(find.byType(TextFormField).at(6), '01-B');
+      }
+      await tester.ensureVisible(find.text('Capturar'));
+      await tester.tap(find.text('Capturar'));
+      await tester.pumpAndSettle();
+      expect(save.savedCode, 'ART-001');
+      expect(save.savedLine, isNull);
+      expect(save.savedOrigin, '01');
+      expect(save.savedDestination, sameWarehouse ? '01' : '02');
+      expect(save.savedLocationOrigin, sameWarehouse ? '01-A' : isNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

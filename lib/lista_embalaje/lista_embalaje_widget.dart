@@ -1,3 +1,4 @@
+import '/custom_code/document_partner_header.dart';
 import '/backend/api_requests/api_load_state.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/custom_code/embalaje_manager.dart';
@@ -16,10 +17,13 @@ class ListaEmbalajeWidget extends StatefulWidget {
     super.key,
     required this.docEntry,
     required this.docInterno,
+    this.docNum,
   });
 
   final int? docEntry;
   final String? docInterno;
+  // SAP folio for display only; API identifiers remain docEntry/docInterno.
+  final String? docNum;
 
   static String routeName = 'ListaEmbalaje';
   static String routePath = '/listaEmbalaje';
@@ -57,6 +61,7 @@ class _ListaEmbalajeWidgetState extends State<ListaEmbalajeWidget> {
       child: Scaffold(
         key: scaffoldKey,
         appBar: AppBar(
+
           backgroundColor: FlutterFlowTheme.of(context).primary,
           automaticallyImplyLeading: false,
           leading: FlutterFlowIconButton(
@@ -74,7 +79,7 @@ class _ListaEmbalajeWidgetState extends State<ListaEmbalajeWidget> {
             },
           ),
           title: Text(
-            'It One - Inventarios Móviles',
+            'Folio SAP: ${widget.docNum?.isNotEmpty == true ? widget.docNum : "Sin folio SAP"}',
             style: FlutterFlowTheme.of(context).titleMedium.override(
                   font: GoogleFonts.readexPro(
                     fontWeight: FontWeight.w600,
@@ -130,6 +135,7 @@ class _ListaEmbalajeWidgetState extends State<ListaEmbalajeWidget> {
                 mainAxisSize: MainAxisSize.max,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  DocumentPartnerHeader(docInterno: widget.docInterno),
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsetsDirectional.fromSTEB(
@@ -573,6 +579,7 @@ class _ListaEmbalajeWidgetState extends State<ListaEmbalajeWidget> {
                                       await context.pushNamed(
                                         TipoPaqueteWidget.routeName,
                                         queryParameters: {
+                                      'docNum': serializeParam(widget.docNum, ParamType.String),
                                           'docEntry': serializeParam(
                                             widget.docEntry,
                                             ParamType.int,
@@ -640,6 +647,7 @@ class _ListaEmbalajeWidgetState extends State<ListaEmbalajeWidget> {
                                       await context.pushNamed(
                                         DetallePaqueteWidget.routeName,
                                         queryParameters: {
+                                      'docNum': serializeParam(widget.docNum, ParamType.String),
                                           'docEntry': serializeParam(
                                             widget.docEntry,
                                             ParamType.int,

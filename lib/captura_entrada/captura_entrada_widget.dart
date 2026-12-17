@@ -1,3 +1,6 @@
+import '/custom_code/quantity_display.dart';
+import '/custom_code/document_partner_header.dart';
+import '/custom_code/article_description.dart';
 import '/backend/api_requests/api_load_state.dart';
 import '/backend/api_requests/api_calls.dart';
 import 'dart:async';
@@ -20,10 +23,13 @@ class CapturaEntradaWidget extends StatefulWidget {
     super.key,
     required this.docEntry,
     required this.docInterno,
+    this.docNum,
   });
 
   final int? docEntry;
   final String? docInterno;
+  // SAP folio for display only; API identifiers remain docEntry/docInterno.
+  final String? docNum;
 
   static String routeName = 'CapturaEntrada';
   static String routePath = '/capturaEntrada';
@@ -133,7 +139,8 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
               capturaEntradaArticulosPendientesResponse.statusCode,
             );
           } catch (error) {
-            return Scaffold(appBar: AppBar(title: const Text('Artículos pendientes')),
+            return Scaffold(appBar: AppBar(
+title: const Text('Artículos pendientes')),
               body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(conteoErrorText(error)),
                 TextButton(onPressed: () => setState(() {}), child: const Text('Reintentar')),
@@ -168,6 +175,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
           child: Scaffold(
             key: scaffoldKey,
             appBar: AppBar(
+
               backgroundColor: FlutterFlowTheme.of(context).primary,
               automaticallyImplyLeading: false,
               leading: FlutterFlowIconButton(
@@ -285,6 +293,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                         ],
                                       ),
                                     ),
+                                    DocumentPartnerHeader(docInterno: widget.docInterno),
                                     Row(
                                       mainAxisSize: MainAxisSize.max,
                                       children: [
@@ -312,8 +321,8 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                         ),
                                         Text(
                                           valueOrDefault<String>(
-                                            widget.docEntry?.toString(),
-                                            '0',
+                                            widget.docNum,
+                                            'Sin folio SAP',
                                           ),
                                           style: FlutterFlowTheme.of(context)
                                               .bodyMedium
@@ -697,8 +706,9 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                                                             FontWeight.w600,
                                                                       ),
                                                                 ),
+ ArticleDescription(articuloPendienteItem),
                                                                 if (FFAppState().TipoDoc == 4)
-                                                                  Text('Almacén: ${conteoText(articuloPendienteItem, ['Almacen'])} · Ubicación: ${conteoText(articuloPendienteItem, ['Ubicacion'])}\nExistencia: ${conteoText(articuloPendienteItem, ['ExistenciaReferencia'])} · Capturada: ${conteoText(articuloPendienteItem, ['CantidadCapturada'])}', style: FlutterFlowTheme.of(context).bodySmall),
+                                                                  Text('Almacén: ${conteoText(articuloPendienteItem, ['Almacen'])} · Ubicación: ${conteoText(articuloPendienteItem, ['Ubicacion'])}\nExistencia: ${quantityDisplay(conteoText(articuloPendienteItem, ['ExistenciaReferencia']))} · Capturada: ${quantityDisplay(conteoText(articuloPendienteItem, ['CantidadCapturada']))}', style: FlutterFlowTheme.of(context).bodySmall),
                                                                 if (FFAppState()
                                                                             .TipoDoc ==
                                                                         2 &&
@@ -741,10 +751,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                                                     .min,
                                                             children: [
                                                               Text(
-                                                                getJsonField(
-                                                                  articuloPendienteItem,
-                                                                  r'''$.cantidadPendiente''',
-                                                                ).toString(),
+                                                                quantityDisplay(getJsonField(articuloPendienteItem, r'$.cantidadPendiente')),
                                                                 style: FlutterFlowTheme.of(
                                                                         context)
                                                                     .bodyMedium
@@ -807,8 +814,9 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                                                     .routeName,
                                                                 queryParameters:
                                                                     {
+                                      'docNum': serializeParam(widget.docNum, ParamType.String),
+                                                                  'linea': conteoText(articuloPendienteItem, ['LineNum', 'Linea']),
                                                                   if (FFAppState().TipoDoc == 4) ...{
-                                                                    'linea': conteoText(articuloPendienteItem, ['LineNum']),
                                                                     'ubicacion': conteoText(articuloPendienteItem, ['Ubicacion']),
                                                                     'codigoBarras': conteoText(articuloPendienteItem, ['CodigoBarras']),
                                                                     'lote': conteoText(articuloPendienteItem, ['Lote']),
@@ -847,10 +855,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                                                   ),
                                                                   'cantidad':
                                                                       serializeParam(
-                                                                    getJsonField(
-                                                                      articuloPendienteItem,
-                                                                      r'''$.cantidadPendiente''',
-                                                                    ).toString(),
+                                                                    quantityDisplay(getJsonField(articuloPendienteItem, r'$.cantidadPendiente')),
                                                                     ParamType
                                                                         .String,
                                                                   ),
@@ -920,6 +925,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                 context.pushNamed(
                                   ArticulosCapturadosWidget.routeName,
                                   queryParameters: {
+                                      'docNum': serializeParam(widget.docNum, ParamType.String),
                                     'docEntry': serializeParam(
                                       widget.docEntry,
                                       ParamType.int,
@@ -985,6 +991,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                   await context.pushNamed(
                                     CapturaRapidaWidget.routeName,
                                     queryParameters: {
+                                      'docNum': serializeParam(widget.docNum, ParamType.String),
                                       'docEntry': serializeParam(
                                         widget.docEntry,
                                         ParamType.int,
@@ -1027,6 +1034,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                   await context.pushNamed(
                                     CapturaArticulosWidget.routeName,
                                     queryParameters: {
+                                      'docNum': serializeParam(widget.docNum, ParamType.String),
                                       'docEntry': serializeParam(
                                         widget.docEntry,
                                         ParamType.int,
@@ -1134,7 +1142,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                   );
 
                                   shouldSetState = true;
-                                  if ((_model.apiResult0ae?.succeeded ??
+                                  if (!(_model.apiResult0ae?.hasFailure ??
                                       true)) {
                                     await showDialog(
                                       context: context,
@@ -1173,11 +1181,8 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                       builder: (alertDialogContext) {
                                         return AlertDialog(
                                           title: const Text('Error'),
-                                          content: Text(getJsonField(
-                                            (_model.apiResult0ae?.jsonBody ??
-                                                ''),
-                                            r'''$.descripcion''',
-                                          ).toString()),
+                                          content: Text(_model.apiResult0ae?.userMessage ??
+                                              'No se pudo completar la operación.'),
                                           actions: [
                                             TextButton(
                                               onPressed: () => Navigator.pop(
@@ -1200,7 +1205,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                   );
 
                                   shouldSetState = true;
-                                  if ((_model.apiResult0?.succeeded ?? true)) {
+                                  if (!(_model.apiResult0?.hasFailure ?? true)) {
                                     await showDialog(
                                       context: context,
                                       builder: (alertDialogContext) {
@@ -1237,10 +1242,8 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                       builder: (alertDialogContext) {
                                         return AlertDialog(
                                           title: const Text('Error'),
-                                          content: Text(getJsonField(
-                                            (_model.apiResult0?.jsonBody ?? ''),
-                                            r'''$.descripcion''',
-                                          ).toString()),
+                                          content: Text(_model.apiResult0?.userMessage ??
+                                              'No se pudo completar la operación.'),
                                           actions: [
                                             TextButton(
                                               onPressed: () => Navigator.pop(
@@ -1308,6 +1311,7 @@ class _CapturaEntradaWidgetState extends State<CapturaEntradaWidget> {
                                   context.pushNamed(
                                     ListaEmbalajeWidget.routeName,
                                     queryParameters: {
+                                      'docNum': serializeParam(widget.docNum, ParamType.String),
                                       'docEntry': serializeParam(
                                         widget.docEntry,
                                         ParamType.int,

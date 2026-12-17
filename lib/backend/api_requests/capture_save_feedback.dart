@@ -15,14 +15,15 @@ Map? _captureResponseBody(ApiCallResponse? response) {
 bool captureSaveSucceeded(ApiCallResponse? response) {
   final body = _captureResponseBody(response);
   return response?.succeeded == true &&
-      (body is! Map || (body['error'] != true && body['success'] != false));
+      (body is! Map || (body['error'] != true && body['Error'] != true &&
+          body['success'] != false && body['Success'] != false));
 }
 
 Future<void> showCaptureSaveError(
     BuildContext context, ApiCallResponse? response) async {
   final body = _captureResponseBody(response);
   final description =
-      body is Map ? body['descripcion']?.toString().trim() : null;
+      body is Map ? (body['descripcion'] ?? body['Descripcion'])?.toString().trim() : null;
   final quantityLimit =
       description?.toLowerCase().contains('no hay más cantidad pendiente') ==
           true;
@@ -36,7 +37,7 @@ Future<void> showCaptureSaveError(
           ? 'Cantidad pendiente agotada o excedida'
           : 'Motivo del rechazo'),
       content: SingleChildScrollView(
-        child: Text(response?.userMessage ??
+        child: Text((description?.isNotEmpty == true ? description : null) ?? response?.userMessage ??
             'No se recibió confirmación del servidor. Actualiza antes de repetir la captura.'),
       ),
       actions: [

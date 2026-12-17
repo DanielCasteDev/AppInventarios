@@ -52,6 +52,7 @@ class SalidaMercanciasModel extends FlutterFlowModel<SalidaMercanciasWidget> {
   String? Function(BuildContext, String?)? textAlmacenTextControllerValidator;
   // Stores action output result for [Backend Call - API (DocumentoNuevo)] action in Button widget.
   ApiCallResponse? apiResultglx;
+  String? documentoInterno;
 
   @override
   void initState(BuildContext context) {}
